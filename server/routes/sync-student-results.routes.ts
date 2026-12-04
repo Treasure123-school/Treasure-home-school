@@ -380,6 +380,8 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
             pointsAwarded: pointsEarned,
             maxPoints: q.points,
             studentAnswer: studentAnswerText,
+            selectedOptionId: studentAns?.selectedOptionId ?? null,
+            correctOptionId: q.questionType === 'multiple_choice' ? correctOption?.id ?? null : null,
             // Only expose correct answer if the teacher has enabled it
             correctAnswer: showAnswers && !pendingManualGrading ? correctAnswerText : undefined,
           };

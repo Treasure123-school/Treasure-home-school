@@ -3,8 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useAuth } from '@/lib/auth';
 import { useLocation } from 'wouter';
-import MathText from '@/components/shared/MathText';
-import { QuestionRichText } from '@/components/question/QuestionRichText';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +19,8 @@ import {
   Target,
   BarChart3,
   Loader,
-  BookOpen
+  BookOpen,
+  Eye
 } from 'lucide-react';
 
 interface ExamResult {
@@ -59,6 +58,8 @@ interface ExamResult {
     maxPoints: number;
     studentAnswer?: string;
     correctAnswer?: string;
+    selectedOptionId?: number | null;
+    correctOptionId?: number | null;
   }>;
   exam?: {
     id: number;
@@ -298,6 +299,9 @@ export default function StudentExamResults() {
   const result = selectedResult;
   if (!result) return null;
 
+  const reviewExamId = result.examId ?? result.exam?.id;
+  const canReviewAnswers = result.showCorrectAnswers === true && !!result.questionDetails?.length && !!reviewExamId;
+
   const isAwaitingTeacherRelease = result.pendingManualGrading
     ?? (result.autoGradingEnabled === false && !result.resultReleasedAt);
 
@@ -341,18 +345,18 @@ export default function StudentExamResults() {
   const strokeDashoffset = circumference * (1 - percentage / 100);
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      <div className="space-y-6">
-        <div className="text-center mb-6" data-testid="banner-result-success">
-          <div className="flex justify-center mb-4">
-            <div className={`w-20 h-20 ${performance.bgColor} rounded-full flex items-center justify-center`}>
-              <Trophy className={`w-10 h-10 ${performance.color}`} />
+    <div className="-mx-2 -mt-2 space-y-4 p-2 sm:-mx-4 sm:-mt-4 sm:space-y-5 sm:p-3 md:-mx-6 md:-mt-6 md:p-4">
+      <div className="space-y-4 sm:space-y-5">
+        <div className="text-center mb-3 sm:mb-4" data-testid="banner-result-success">
+          <div className="flex justify-center mb-2 sm:mb-3">
+            <div className={`w-16 h-16 sm:w-20 sm:h-20 ${performance.bgColor} rounded-full flex items-center justify-center`}>
+              <Trophy className={`w-8 h-8 sm:w-10 sm:h-10 ${performance.color}`} />
             </div>
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white mb-2">
+          <h1 className="text-[clamp(1.3rem,4.6vw,2rem)] font-bold leading-tight text-gray-900 dark:text-white mb-1.5">
             {result.examTitle || result.exam?.title || 'Exam'} - Results
           </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-400">
+          <p className="text-[clamp(0.95rem,2.5vw,1.125rem)] text-gray-600 dark:text-gray-400">
             Your exam has been successfully submitted and scored.
           </p>
           {result.reportCardSync && (
@@ -406,7 +410,7 @@ export default function StudentExamResults() {
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <div className="text-4xl font-bold text-gray-900 dark:text-white" data-testid="text-percentage">
+                    <div className="text-[clamp(2rem,7vw,2.5rem)] font-bold text-gray-900 dark:text-white" data-testid="text-percentage">
                       {percentage}%
                     </div>
                     <div className={`text-sm font-medium ${performance.color}`} data-testid="text-performance">
@@ -416,7 +420,7 @@ export default function StudentExamResults() {
                 </div>
                 
                 <div className="mt-6 text-center">
-                  <p className="text-2xl font-bold text-gray-900 dark:text-white" data-testid="text-score">
+                  <p className="text-[clamp(1.25rem,4vw,1.5rem)] font-bold text-gray-900 dark:text-white" data-testid="text-score">
                     {result.score} / {result.maxScore}
                   </p>
                   <p className="text-sm text-gray-500 dark:text-gray-400">Points Earned</p>
@@ -522,103 +526,35 @@ export default function StudentExamResults() {
           </Card>
         </div>
 
-        {result.showCorrectAnswers === true && result.questionDetails && result.questionDetails.length > 0 && (
-          <Card className="bg-white dark:bg-gray-800 shadow-lg" data-testid="card-question-breakdown">
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-primary" />
-                  Question-by-Question Breakdown
+        {canReviewAnswers && (
+          <Card className="bg-white dark:bg-gray-800 shadow-lg" data-testid="card-answer-review">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <Eye className="h-5 w-5" />
                 </div>
-                <Badge variant="outline">
-                  {result.questionDetails.filter(q => q.isCorrect === true).length} / {result.questionDetails.length} Correct
-                </Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3 max-h-96 overflow-y-auto pr-2">
-                {result.questionDetails.map((question, index) => (
-                  <div
-                    key={question.questionId || index}
-                    className={`p-4 rounded-lg border-l-4 ${
-                      question.isCorrect === true
-                        ? 'bg-green-50 dark:bg-green-900/20 border-green-500'
-                        : question.isCorrect === false
-                        ? 'bg-red-50 dark:bg-red-900/20 border-red-500'
-                        : 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-500'
-                    }`}
-                    data-testid={`question-result-${index}`}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="font-medium text-gray-700 dark:text-gray-300">
-                            Question {index + 1}
-                          </span>
-                          {question.isCorrect === true && (
-                            <Badge className="bg-green-600 text-white text-xs">Correct</Badge>
-                          )}
-                          {question.isCorrect === false && (
-                            <Badge variant="destructive" className="text-xs">Incorrect</Badge>
-                          )}
-                          {question.isCorrect === null && (
-                            <Badge variant="secondary" className="text-xs">Pending Review</Badge>
-                          )}
-                        </div>
-                        {question.questionText && (
-                          <QuestionRichText
-                            as="div"
-                            className="text-sm text-gray-700 dark:text-gray-300 font-medium mb-3"
-                            text={question.questionText}
-                          />
-                        )}
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-                          <div className={`p-2 rounded border ${
-                            question.isCorrect === true
-                              ? "bg-green-100/50 border-green-200 dark:bg-green-900/10 dark:border-green-800" 
-                              : question.isCorrect === false && question.studentAnswer !== "No answer provided"
-                              ? "bg-red-100/50 border-red-200 dark:bg-red-900/10 dark:border-red-800"
-                              : "bg-gray-100/50 border-gray-200 dark:bg-gray-900/10 dark:border-gray-800"
-                          }`}>
-                            <span className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1 block">Your Answer</span>
-                            <p className={`text-sm ${
-                              question.isCorrect === true 
-                                ? "text-green-700 dark:text-green-400" 
-                                : question.isCorrect === false && question.studentAnswer !== "No answer provided"
-                                ? "text-red-700 dark:text-red-400"
-                                : "text-gray-500 dark:text-gray-400"
-                            } font-semibold`}>
-                              <MathText text={question.studentAnswer || "No answer provided"} />
-                            </p>
-                          </div>
-                          
-                          {question.isCorrect !== true && (
-                            <div className="p-2 rounded border bg-primary/5 border-primary/20 dark:bg-primary/5 dark:border-primary/30">
-                              <span className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1 block">Correct Answer</span>
-                              <p className="text-sm text-primary dark:text-primary/70 font-semibold">
-                                <MathText text={question.correctAnswer || "Not available"} />
-                              </p>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-4 text-xs text-gray-500">
-                          <span className="flex items-center gap-1">
-                            <Target className="w-3 h-3" />
-                            Points: {question.pointsAwarded}/{question.maxPoints}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                <div>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white sm:text-base">
+                    Review your answers
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 sm:text-sm">
+                    Open the exam in review mode to see your selected answers and the correct answers.
+                  </p>
+                </div>
               </div>
+              <Button
+                onClick={() => setLocation(`/portal/student/exams/review?examId=${reviewExamId}`)}
+                className="shrink-0"
+                data-testid="button-review-answers"
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                Review Answers
+              </Button>
             </CardContent>
           </Card>
         )}
 
-        <div className="flex flex-col sm:flex-row gap-4 justify-center pt-6">
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center pt-3 sm:pt-4">
           <Button 
             variant="outline" 
             onClick={() => setLocation('/portal/student/exams')}

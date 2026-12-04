@@ -48,6 +48,7 @@ type Exam = BaseExam;
 const schoolLogo = '/images/school-logo-bg.png';
 import { useSocketIORealtime } from '@/hooks/useSocketIORealtime';
 import { ExamHeader } from '@/components/ExamHeader';
+import { ExamReviewView } from '@/components/exam/ExamReviewView';
 import RequireCompleteProfile from '@/components/RequireCompleteProfile';
 import { useSetExamActive } from '@/lib/examActiveContext';
 
@@ -187,7 +188,12 @@ function lsClear(sessionId: number) {
 export default function StudentExams() {
   const { toast } = useToast();
   const { user } = useAuth();
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
+  const reviewExamId = useMemo(() => {
+    if (!location.startsWith('/portal/student/exams/review')) return null;
+    const examId = Number(new URLSearchParams(window.location.search).get('examId'));
+    return Number.isInteger(examId) && examId > 0 ? examId : null;
+  }, [location]);
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [examSearchTerm, setExamSearchTerm] = useState('');
   const [examSubjectFilter, setExamSubjectFilter] = useState('all');
@@ -584,7 +590,7 @@ export default function StudentExams() {
   // view (own header, no sidebar) or the "My Exams" list (normal portal chrome).
   // Mirrors the condition used below to decide which UI to render.
   const setExamActive = useSetExamActive();
-  const isTakingExam = !!activeSession && examQuestions.length > 0;
+  const isTakingExam = !!reviewExamId || (!!activeSession && examQuestions.length > 0);
   useEffect(() => {
     setExamActive?.(isTakingExam);
     return () => setExamActive?.(false);
@@ -939,7 +945,7 @@ export default function StudentExams() {
 
   // Check for existing active session on component mount
   useEffect(() => {
-    if (user?.id && !activeSession) {
+    if (!reviewExamId && user?.id && !activeSession) {
       apiRequest('GET', `/api/exam-sessions/student/${user.id}/active`)
         .then(response => response.json())
         .then(session => {
@@ -1009,7 +1015,7 @@ export default function StudentExams() {
         .catch(error => {
         });
     }
-  }, [user?.id, exams]);
+  }, [user?.id, exams, reviewExamId]);
 
   // SERVER TIME SYNC: measure this device's clock offset from the server on load,
   // periodically, and whenever the tab regains focus or the device wakes from sleep
@@ -3156,6 +3162,10 @@ export default function StudentExams() {
     };
     return roleMap[roleId] || 'student';
   };
+
+  if (reviewExamId) {
+    return <ExamReviewView examId={reviewExamId} />;
+  }
 
   // Render active exam without PortalLayout wrapper
   if (activeSession && examQuestions.length > 0) {
