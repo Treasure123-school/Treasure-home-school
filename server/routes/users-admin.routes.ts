@@ -43,7 +43,7 @@ export async function registerUserAdminRoutes(app: Express) {
 
       if (!newPassword) {
         const { generateTempPassword } = await import('../username-generator');
-        generatedPassword = generateTempPassword();
+        generatedPassword = await generateTempPassword();
         passwordToUse = generatedPassword;
       }
       // Hash the password

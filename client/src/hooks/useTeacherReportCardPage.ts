@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { useToast } from '@/hooks/use-toast';
 import { useReportCardMutations } from '@/hooks/useReportCardMutations';
 import { useReportCardExport } from '@/hooks/useReportCardExport';
+import { useReportCardTermSelection } from '@/hooks/useReportCardTermSelection';
 
 export type SortField = 'position' | 'studentName' | 'averagePercentage' | 'overallGrade' | 'status';
 export type SortDir   = 'asc' | 'desc';
@@ -21,7 +22,6 @@ export function useTeacherReportCardPage() {
   const { toast } = useToast();
 
   const [selectedClass,        setSelectedClass]        = useState('');
-  const [selectedTerm,         setSelectedTerm]         = useState('');
   const [selectedReportCard,   setSelectedReportCard]   = useState<any>(null);
   const [selectedGradingScale, setSelectedGradingScale] = useState('standard');
   const [isViewDialogOpen,     setIsViewDialogOpen]     = useState(false);
@@ -40,6 +40,15 @@ export function useTeacherReportCardPage() {
   const selectedRCRef      = useRef<any>(null);
   selectedRCRef.current    = selectedReportCard;
 
+  const {
+    sessions,
+    sessionTerms: terms,
+    selectedSessionId,
+    selectedTermId: selectedTerm,
+    setSelectedSessionId,
+    setSelectedTermId: setSelectedTerm,
+  } = useReportCardTermSelection();
+
   const { data: gradingConfig } = useQuery({
     queryKey: ['/api/grading-config', selectedGradingScale],
     queryFn: async () => {
@@ -53,10 +62,6 @@ export function useTeacherReportCardPage() {
       const r = await apiRequest('GET', '/api/my-assignments');
       return r.ok ? r.json() : { isAdmin: false, classes: [], subjects: [], assignments: [] };
     },
-  });
-  const { data: terms = [] } = useQuery({
-    queryKey: ['/api/terms'],
-    queryFn: async () => { const r = await apiRequest('GET', '/api/terms'); return r.json(); },
   });
   const { data: reportCards = [], isLoading: loadingReportCards, refetch: refetchReportCards } = useQuery({
     queryKey: ['/api/reports/class-term', selectedClass, selectedTerm],
@@ -86,6 +91,10 @@ export function useTeacherReportCardPage() {
     if (gradingConfig?.currentConfig?.name && selectedGradingScale === 'standard')
       setSelectedGradingScale(gradingConfig.currentConfig.name);
   }, [gradingConfig?.currentConfig?.name]);
+
+  useEffect(() => {
+    if (classes.length > 0 && !selectedClass) setSelectedClass(String(classes[0].id));
+  }, [classes, selectedClass]);
 
   useSocketIORealtime({
     table: 'report_cards', queryKey: ['/api/reports/class-term', selectedClass, selectedTerm],
@@ -135,6 +144,9 @@ export function useTeacherReportCardPage() {
 
   return {
     user,
+    sessions,
+    selectedSessionId,
+    setSelectedSessionId,
     selectedClass, setSelectedClass, selectedTerm, setSelectedTerm,
     selectedReportCard, setSelectedReportCard,
     selectedGradingScale, setSelectedGradingScale,

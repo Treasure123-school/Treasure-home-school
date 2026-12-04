@@ -16,8 +16,16 @@ interface TermOption {
   year: string | number;
 }
 
+interface SessionOption {
+  id: number;
+  name: string;
+}
+
 interface ReportCardFiltersProps {
   classes: ClassOption[];
+  sessions: SessionOption[];
+  selectedSession: string;
+  onSessionChange: (value: string) => void;
   terms: TermOption[];
   selectedClass: string;
   onClassChange: (value: string) => void;
@@ -40,6 +48,9 @@ interface ReportCardFiltersProps {
  */
 export function ReportCardFilters({
   classes,
+  sessions,
+  selectedSession,
+  onSessionChange,
   terms,
   selectedClass,
   onClassChange,
@@ -77,6 +88,22 @@ export function ReportCardFilters({
                     </SelectItem>
                   ))
                 )}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1 min-w-[120px] flex-1 sm:flex-none sm:w-40">
+            <Label className="text-xs text-muted-foreground">Session</Label>
+            <Select value={selectedSession} onValueChange={onSessionChange}>
+              <SelectTrigger className="h-9" data-testid="select-session">
+                <SelectValue placeholder="Select Session" />
+              </SelectTrigger>
+              <SelectContent>
+                {sessions.map((session) => (
+                  <SelectItem key={session.id} value={session.id.toString()}>
+                    {session.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

@@ -19,7 +19,7 @@ export default function UsersRolesSection() {
     usernameParentPrefix: 'THS-PAR',
     usernameTeacherPrefix: 'THS-TCH',
     usernameAdminPrefix: 'THS-ADM',
-    tempPasswordFormat: 'THS@{year}#{random4}',
+    tempPasswordFormat: 'TreasureHomeSchool',
   });
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export default function UsersRolesSection() {
         usernameParentPrefix: settings.usernameParentPrefix || 'THS-PAR',
         usernameTeacherPrefix: settings.usernameTeacherPrefix || 'THS-TCH',
         usernameAdminPrefix: settings.usernameAdminPrefix || 'THS-ADM',
-        tempPasswordFormat: settings.tempPasswordFormat || 'THS@{year}#{random4}',
+        tempPasswordFormat: settings.tempPasswordFormat || 'TreasureHomeSchool',
       });
     }
   }, [settings]);
@@ -60,15 +60,14 @@ export default function UsersRolesSection() {
         </div>
       </SettingCard>
 
-      <SettingCard title="Temporary Password Format" description="Format used when a new account is created and a temporary password is generated" icon={Key}>
+      <SettingCard title="Default Temporary Password" description="Shared password given to new accounts; users are forced to change it on first login" icon={Key}>
         <div className="space-y-2">
-          <Input value={form.tempPasswordFormat} onChange={e => setForm(p => ({ ...p, tempPasswordFormat: e.target.value }))} data-testid="input-temp-password-format" />
+          <Input value={form.tempPasswordFormat} onChange={e => setForm(p => ({ ...p, tempPasswordFormat: e.target.value }))} placeholder="TreasureHomeSchool" data-testid="input-temp-password-format" />
           <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
             <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium mb-1">Available placeholders:</p>
-              <p><code>{'{year}'}</code> → current year &nbsp;|&nbsp; <code>{'{random4}'}</code> → 4 random digits &nbsp;|&nbsp; <code>{'{random6}'}</code> → 6 random digits</p>
-              <p className="mt-1">Example: <code>THS@{'{year}'}#{'{random4}'}</code> → <strong>THS@2025#7342</strong></p>
+              <p className="font-medium mb-1">Same temporary password for all new users</p>
+              <p>The default is the school name without spaces or punctuation. Leave this as a single fixed value; random placeholder formats are no longer used.</p>
             </div>
           </div>
         </div>

@@ -42,7 +42,9 @@ export default function TeacherReportCards() {
       </div>
 
       <ReportCardFilters
-        classes={p.classes} terms={p.terms} selectedClass={p.selectedClass} onClassChange={p.setSelectedClass}
+        classes={p.classes}
+        sessions={p.sessions} selectedSession={p.selectedSessionId} onSessionChange={p.setSelectedSessionId}
+        terms={p.terms} selectedClass={p.selectedClass} onClassChange={p.setSelectedClass}
         selectedTerm={p.selectedTerm} onTermChange={p.setSelectedTerm} statusFilter={p.statusFilter}
         onStatusFilterChange={(v) => { p.setStatusFilter(v); p.setCurrentPage(1); }}
         showAdvancedFilters={p.showAdvancedFilters} onToggleAdvancedFilters={() => p.setShowAdvancedFilters(v => !v)}

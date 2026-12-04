@@ -282,12 +282,60 @@ function sanitizeLogData(data: any): any {
   } catch (err: any) {
     console.log(`⚠️ DB migration warning: ${err.message}`);
   }
+  // Replace legacy random temporary-password formats with the shared default
+  // so every newly-created account receives the same known temp password.
+  try {
+    const { getPgPool } = await import("./db");
+    const pool = getPgPool();
+    if (pool) {
+      await pool.query(`
+        UPDATE system_settings
+        SET temp_password_format = COALESCE(
+          NULLIF(regexp_replace(COALESCE(school_name, ''), '[^A-Za-z0-9]', '', 'g'), ''),
+          'TreasureHomeSchool'
+        )
+        WHERE temp_password_format IS NULL
+          OR temp_password_format = 'THS@{year}#{random4}'
+          OR temp_password_format LIKE '%{year}%'
+          OR temp_password_format LIKE '%{random4}%';
+      `);
+      console.log('✅ DB migration: temporary password format set to shared default');
+    }
+  } catch (err: any) {
+    console.error(`❌ DB migration failed: ${err.message}`);
+  }
   try {
     const { getPgPool } = await import("./db");
     const pool = getPgPool();
     if (pool) {
       await pool.query(`ALTER TABLE exam_results ADD COLUMN IF NOT EXISTS result_released_at timestamp;`);
       console.log('✅ DB migration: exam_results.result_released_at ensured');
+    }
+  } catch (err: any) {
+    console.error(`❌ DB migration failed: ${err.message}`);
+  }
+  // Additive multi-guardian support. students.parent_id stays the primary
+  // guardian; additional guardians live in student_guardians.
+  try {
+    const { getPgPool } = await import("./db");
+    const pool = getPgPool();
+    if (pool) {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS student_guardians (
+          id serial PRIMARY KEY,
+          parent_id varchar(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          student_id varchar(36) NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+          relationship varchar(50) NOT NULL DEFAULT 'guardian',
+          created_at timestamp NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS student_guardians_parent_student_idx ON student_guardians(parent_id, student_id);
+        CREATE INDEX IF NOT EXISTS student_guardians_parent_idx ON student_guardians(parent_id);
+        CREATE INDEX IF NOT EXISTS student_guardians_student_idx ON student_guardians(student_id);
+        INSERT INTO student_guardians (parent_id, student_id)
+        SELECT parent_id, id FROM students WHERE parent_id IS NOT NULL
+        ON CONFLICT (parent_id, student_id) DO NOTHING;
+      `);
+      console.log('✅ DB migration: student_guardians ensured and backfilled');
     }
   } catch (err: any) {
     console.error(`❌ DB migration failed: ${err.message}`);

@@ -64,7 +64,7 @@ export function registerSuperAdminCrudRoutes(app: Express) {
       // Auto-generate username using username generator
       const { generateAdminUsername, generateTempPassword } = await import('../username-generator');
       const username = await generateAdminUsername();
-      const tempPassword = generateTempPassword();
+      const tempPassword = await generateTempPassword();
 
       // Generate UUID for new admin (required for PostgreSQL)
       const adminId = randomUUID();

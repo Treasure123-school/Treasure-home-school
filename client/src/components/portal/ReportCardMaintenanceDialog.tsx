@@ -219,7 +219,7 @@ export function ReportCardMaintenanceDialog({ open, onOpenChange, selectedClass,
   const [forceTestResult, setForceTestResult] = useState<any>(null);
   const [genResult, setGenResult] = useState<any>(null);
 
-  const termId = selectedTerm !== 'all' ? Number(selectedTerm) : (currentTerm?.id ?? undefined);
+  const termId = selectedTerm ? Number(selectedTerm) : (currentTerm?.id ?? undefined);
   const classId = selectedClass !== 'all' ? Number(selectedClass) : undefined;
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['/api/admin/report-cards/finalized'] });

@@ -10,6 +10,7 @@ import {
   BookOpen, TrendingUp, Award, GraduationCap, Users, BarChart2, Star, Calendar
 } from 'lucide-react';
 import { format, parseISO, isValid } from 'date-fns';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 interface Child {
   id: string;
@@ -100,6 +101,16 @@ export default function ParentGrades() {
   const afterTermFilter = termFilter === 'all' ? grades : grades.filter(g => String(g.termId) === termFilter);
   const subjects = [...new Set(afterTermFilter.map(g => g.subjectName))].sort();
   const filtered = subjectFilter === 'all' ? afterTermFilter : afterTermFilter.filter(g => g.subjectName === subjectFilter);
+
+  const trendData = filtered
+    .map((g) => ({
+      label: formatDate(g.examDate),
+      exam: g.examName,
+      subject: g.subjectName,
+      percentage: g.percentage,
+      ts: g.examDate ? new Date(g.examDate).getTime() : 0,
+    }))
+    .sort((a, b) => a.ts - b.ts);
 
   const avgPercentage = filtered.length > 0
     ? Math.round(filtered.reduce((s, g) => s + g.percentage, 0) / filtered.length)
@@ -238,6 +249,44 @@ export default function ParentGrades() {
                 </CardContent>
               </Card>
             </div>
+          )}
+
+          {/* Performance Trend */}
+          {trendData.length >= 2 && (
+            <Card className="border border-border shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <TrendingUp className="h-5 w-5 text-primary" />
+                  Performance Trend
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-2">
+                <div className="h-56 w-full" data-testid="chart-performance-trend">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendData} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                      <XAxis dataKey="label" tick={{ fontSize: 10 }} interval="preserveStartEnd" />
+                      <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} unit="%" />
+                      <Tooltip
+                        formatter={(value: number) => [`${value}%`, 'Score']}
+                        labelFormatter={(label, payload) => {
+                          const item = payload?.[0]?.payload;
+                          return item ? `${item.exam} · ${item.subject} · ${label}` : label;
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="percentage"
+                        stroke="hsl(var(--primary))"
+                        strokeWidth={2}
+                        dot={{ r: 3 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
           )}
 
           {/* Subject Filter */}

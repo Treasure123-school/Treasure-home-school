@@ -106,17 +106,17 @@ export default function ParentProfile() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Avatar Card */}
         <Card className="overflow-hidden">
-          <div className="bg-gradient-to-br from-amber-500 via-orange-500 to-yellow-500 p-8 text-center">
-            <Avatar className="h-24 w-24 mx-auto border-4 border-white/30 shadow-xl">
+          <div className="bg-card p-8 text-center border-b">
+            <Avatar className="h-24 w-24 mx-auto border-4 border-primary/15 shadow-sm">
               <AvatarImage src={user?.profileImageUrl ?? undefined} />
-              <AvatarFallback className="bg-white/20 text-white text-3xl font-bold">
+              <AvatarFallback className="bg-primary/10 text-primary text-3xl font-bold">
                 {initials}
               </AvatarFallback>
             </Avatar>
-            <h2 className="text-xl font-bold text-white mt-4" data-testid="text-profile-name">
+            <h2 className="text-xl font-bold text-foreground mt-4" data-testid="text-profile-name">
               {user ? `${user.firstName} ${user.lastName}` : '—'}
             </h2>
-            <p className="text-white/80 text-sm mt-1">Parent Account</p>
+            <p className="text-muted-foreground text-sm mt-1">Parent Account</p>
           </div>
           <CardContent className="p-5 space-y-3 text-center">
             <Badge

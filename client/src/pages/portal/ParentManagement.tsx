@@ -975,6 +975,10 @@ export default function ParentManagement() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
+            <p className="text-xs text-muted-foreground">
+              Existing parent links are preserved. If a student already has a primary parent, this parent
+              will be added as an additional guardian.
+            </p>
             <StudentSearch
               selectedStudents={linkMoreSelected}
               onSelect={s => setLinkMoreSelected(prev => [...prev, s])}

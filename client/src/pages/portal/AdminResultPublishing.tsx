@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import JSZip from 'jszip';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { apiRequest, queryClient } from '@/lib/queryClient';
-import { useAcademicCalendar } from '@/hooks/useAcademicCalendar';
+import { useReportCardTermSelection } from '@/hooks/useReportCardTermSelection';
 import { useSocketIORealtime } from '@/hooks/useSocketIORealtime';
 import { toCanvas, toPng } from 'html-to-image';
 import { ReportCardTemplate } from '@/components/ui/report-card-template';
@@ -94,7 +94,6 @@ export default function AdminResultPublishing() {
     queryKey: ['/api/public/settings'],
   });
   const [selectedClass, setSelectedClass] = useState<string>('all');
-  const [selectedTerm, setSelectedTerm] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<string>('name-asc');
@@ -171,27 +170,30 @@ export default function AdminResultPublishing() {
     },
   });
 
-  const { currentTerm, currentSessionTerms: terms } = useAcademicCalendar();
-
-  // Auto-select current term on load
-  useEffect(() => {
-    if (currentTerm && selectedTerm === 'all') {
-      setSelectedTerm(String(currentTerm.id));
-    }
-  }, [currentTerm]);
+  const {
+    sessions,
+    sessionTerms: terms,
+    selectedSessionId,
+    selectedTermId: selectedTerm,
+    setSelectedSessionId,
+    setSelectedTermId: setSelectedTerm,
+    isLoading: loadingCalendar,
+    initialized: calendarInitialized,
+  } = useReportCardTermSelection();
 
   const { data: reportCardsData, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['/api/admin/report-cards/finalized', selectedClass, selectedTerm, statusFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (selectedClass !== 'all') params.append('classId', selectedClass);
-      if (selectedTerm !== 'all') params.append('termId', selectedTerm);
+      if (selectedTerm) params.append('termId', selectedTerm);
       params.append('status', statusFilter === 'all' ? 'all' : statusFilter);
 
       const response = await apiRequest('GET', `/api/admin/report-cards/finalized?${params}`);
       if (!response.ok) throw new Error('Failed to fetch report cards');
       return await response.json();
     },
+    enabled: !!selectedTerm,
   });
 
   const reportCards: FinalizedReportCard[] = reportCardsData?.reportCards || [];
@@ -1194,7 +1196,7 @@ export default function AdminResultPublishing() {
     mutationFn: async () => {
       const params = new URLSearchParams();
       if (selectedClass !== 'all') params.append('classId', selectedClass);
-      if (selectedTerm !== 'all') params.append('termId', selectedTerm);
+      if (selectedTerm) params.append('termId', selectedTerm);
       const response = await apiRequest('POST', `/api/admin/report-cards/generate-missing?${params}`);
       if (!response.ok) {
         const error = await response.json();
@@ -1217,7 +1219,7 @@ export default function AdminResultPublishing() {
     mutationFn: async () => {
       const body: Record<string, number> = {};
       if (selectedClass !== 'all') body.classId = Number(selectedClass);
-      if (selectedTerm  !== 'all') body.termId  = Number(selectedTerm);
+      if (selectedTerm) body.termId = Number(selectedTerm);
       const response = await apiRequest('POST', '/api/admin/recalculate-all-report-cards', body);
       if (!response.ok) {
         const error = await response.json();
@@ -1386,9 +1388,9 @@ export default function AdminResultPublishing() {
     const classLabel = selectedClass !== 'all'
       ? (classes as any[]).find((c: any) => c.id.toString() === selectedClass)?.name || 'Class'
       : 'All-Classes';
-    const termLabel = selectedTerm !== 'all'
+    const termLabel = selectedTerm
       ? (terms as any[]).find((t: any) => t.id.toString() === selectedTerm)?.name || 'Term'
-      : 'All-Terms';
+      : 'Term';
     const baseFilename = `Report-Cards-${classLabel}-${termLabel}`.replace(/\s+/g, '-');
 
     setBulkExportType(type);
@@ -1634,7 +1636,7 @@ export default function AdminResultPublishing() {
                         ? <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                         : <Calculator className="w-4 h-4 mr-2" />}
                       Recalculate All
-                      {selectedClass !== 'all' || selectedTerm !== 'all' ? ' (filtered)' : ''}
+                      {selectedClass !== 'all' || !!selectedTerm ? ' (filtered)' : ''}
                     </DropdownMenuItem>
                     {displayedReportCards.length > 0 && (
                       <>
@@ -1707,12 +1709,21 @@ export default function AdminResultPublishing() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={selectedTerm} onValueChange={setSelectedTerm}>
-                <SelectTrigger className="w-[calc(50%-4px)] sm:w-[130px]" data-testid="select-term">
-                  <SelectValue placeholder="All Terms" />
+              <Select value={selectedSessionId} onValueChange={setSelectedSessionId}>
+                <SelectTrigger className="w-[calc(50%-4px)] sm:w-[140px]" data-testid="select-session">
+                  <SelectValue placeholder="Select Session" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Terms</SelectItem>
+                  {sessions.map((s) => (
+                    <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={selectedTerm} onValueChange={setSelectedTerm}>
+                <SelectTrigger className="w-[calc(50%-4px)] sm:w-[130px]" data-testid="select-term">
+                  <SelectValue placeholder="Select Term" />
+                </SelectTrigger>
+                <SelectContent>
                   {terms.map((t: { id: number; name: string; year?: string; isCurrent?: boolean }) => (
                     <SelectItem key={t.id} value={t.id.toString()}>{t.name} — {t.year}{t.isCurrent ? ' (Current)' : ''}</SelectItem>
                   ))}
@@ -1890,7 +1901,7 @@ export default function AdminResultPublishing() {
             </div>
           )}
 
-          {isLoading ? (
+          {isLoading || loadingCalendar || !calendarInitialized ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
             </div>
@@ -2463,7 +2474,7 @@ export default function AdminResultPublishing() {
               <p className="font-medium mb-2">This will generate comments for:</p>
               <ul className="list-disc list-inside space-y-1 text-muted-foreground">
                 <li>{selectedClass === 'all' ? 'All classes' : `Class: ${classes.find((c: any) => c.id.toString() === selectedClass)?.name || selectedClass}`}</li>
-                <li>{selectedTerm === 'all' ? 'All terms' : `Term: ${terms.find((t: any) => t.id.toString() === selectedTerm)?.name || selectedTerm}`}</li>
+                <li>{`Term: ${terms.find((t: any) => t.id.toString() === selectedTerm)?.name || selectedTerm || 'Selected term'}`}</li>
               </ul>
             </div>
 
@@ -2493,7 +2504,7 @@ export default function AdminResultPublishing() {
             </Button>
             <Button
               onClick={() => backfillCommentsMutation.mutate({
-                termId: selectedTerm !== 'all' ? parseInt(selectedTerm) : undefined,
+                termId: selectedTerm ? parseInt(selectedTerm) : undefined,
                 classId: selectedClass !== 'all' ? parseInt(selectedClass) : undefined,
                 overwrite: backfillOverwrite
               })}

@@ -3,22 +3,9 @@
  * Username and password generation following THS simplified branding standards
  */
 
-import crypto from 'crypto';
 import { ROLE_CODES, ROLE_IDS } from '@shared/role-constants';
+import { getDefaultTempPassword } from './default-temp-password';
 
-/**
- * Generate a cryptographically strong random string for passwords
- * Uses crypto.randomBytes for security
- */
-function generateRandomString(length: number): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*';
-  const bytes = crypto.randomBytes(length);
-  let result = '';
-  for (let i = 0; i < length; i++) {
-    result += chars[bytes[i] % chars.length];
-  }
-  return result;
-}
 /**
  * Generate THS-branded username with NEW simplified format
  * @param roleId - User role ID (1=Super Admin, 2=Admin, 3=Teacher, 4=Student, 5=Parent)
@@ -34,17 +21,10 @@ export function generateUsername(
   return `THS-${roleCode}-${paddedNumber}`;
 }
 /**
- * Generate THS-branded password with strong cryptographic randomness
- * Format: THS@<YEAR>#<RANDOM>
- * Example: THS@2025#aB3k9Mx2Pq7R
- * @param year - Academic year (e.g., '2025')
- * @returns THS-branded password (16+ characters total, cryptographically secure)
+ * Returns the shared temporary password used for newly-created accounts.
  */
-export function generatePassword(year: string = new Date().getFullYear().toString()): string {
-  // Generate 12 character cryptographically secure random string
-  // This gives us 62^12 ≈ 3.2×10^21 possible combinations
-  const randomPart = generateRandomString(12);
-  return `THS@${year}#${randomPart}`;
+export async function generatePassword(_year?: string): Promise<string> {
+  return getDefaultTempPassword();
 }
 /**
  * Generate student-specific username with NEW simplified format
@@ -55,13 +35,10 @@ export function generateStudentUsername(nextNumber: number): string {
   return `THS-STU-${String(nextNumber).padStart(3, '0')}`;
 }
 /**
- * Generate student password with year
+ * Returns the shared temporary password used for newly-created student accounts.
  */
-export function generateStudentPassword(currentYear: string = new Date().getFullYear().toString()): string {
-  // Format: THS@{YEAR}#{RANDOM}
-  // Example: THS@2025#A7B3
-  const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
-  return `THS@${currentYear}#${randomHex}`;
+export async function generateStudentPassword(_currentYear?: string): Promise<string> {
+  return getDefaultTempPassword();
 }
 /**
  * Parse a THS username to extract components (supports both NEW and OLD formats)

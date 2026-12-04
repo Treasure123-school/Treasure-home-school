@@ -25,7 +25,7 @@ export async function seedSystemSettings() {
         usernameParentPrefix: "THS-PAR",
         usernameTeacherPrefix: "THS-TCH",
         usernameAdminPrefix: "THS-ADM",
-        tempPasswordFormat: "THS@{year}#{random4}",
+        tempPasswordFormat: "TreasureHomeSchool",
         hideAdminAccountsFromAdmins: true,
       });
       console.log("✅ Default system settings created");

@@ -457,6 +457,8 @@ export interface IStorage {
   getReportCardItems(reportCardId: number): Promise<ReportCardItem[]>;
   getReportCardItemById(itemId: number): Promise<ReportCardItem | undefined>;
   getStudentsByParentId(parentId: string): Promise<Student[]>;
+  getParentIdsForStudent(studentId: string): Promise<string[]>;
+  getGuardianParentIds(studentId: string): Promise<string[]>;
   getAcademicTerm(id: number): Promise<AcademicTerm | undefined>;
 
   // Enhanced report card management

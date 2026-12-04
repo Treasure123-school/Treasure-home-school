@@ -32,7 +32,7 @@ export async function registerRecoveryRoutes(app: Express) {
       // Generate new password if not provided
       const { generatePassword } = await import('../auth-utils');
       const currentYear = new Date().getFullYear().toString();
-      const password = newPassword || generatePassword(currentYear);
+      const password = newPassword || await generatePassword(currentYear);
 
       // Hash password
       const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);

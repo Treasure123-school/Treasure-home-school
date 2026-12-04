@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { KeyRound, Eye, EyeOff, CheckCircle, RotateCcw, ShieldCheck, ChevronRight } from "lucide-react";
+import { getPasswordPolicyError, PASSWORD_POLICY_HINT } from "@/lib/password-policy";
 
 interface ChangePasswordLinkCardProps {
   href: string;
@@ -108,8 +109,9 @@ export function ChangePasswordCard() {
       toast({ title: "Validation Error", description: "Please enter your current password.", variant: "destructive" });
       return;
     }
-    if (!form.newPassword || form.newPassword.length < 6) {
-      toast({ title: "Validation Error", description: "New password must be at least 6 characters.", variant: "destructive" });
+    const policyError = getPasswordPolicyError(form.newPassword);
+    if (policyError) {
+      toast({ title: "Validation Error", description: policyError, variant: "destructive" });
       return;
     }
     if (form.newPassword === form.currentPassword) {
@@ -201,6 +203,7 @@ export function ChangePasswordCard() {
                 <div className="h-1 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                   <div className={`h-full ${strength.color} ${strength.width} transition-all duration-300 rounded-full`} />
                 </div>
+                <p className="text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
                 <p className={`text-xs font-medium ${strength.textColor}`}>{strength.label} password</p>
               </div>
             )}

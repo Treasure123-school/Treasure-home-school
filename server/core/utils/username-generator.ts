@@ -2,6 +2,7 @@ import { db } from '../../storage';
 import { counters } from '../../../shared/schema.pg';
 import { sql } from 'drizzle-orm';
 import { ROLE_IDS } from '@shared/role-constants';
+import { getDefaultTempPassword } from './default-temp-password';
 
 const ROLE_CODE_STRINGS = {
   SUPER_ADMIN: 'SUP',
@@ -106,13 +107,11 @@ export async function generateUsernameByRole(roleId: number): Promise<string> {
 }
 
 /**
- * Generates temporary password
- * Format: THS@{YEAR}#{RAND4}
- * Example: THS@2025#8372
+ * Returns the shared temporary password used for newly-created accounts.
+ * Users are still forced to change it after their first login.
  */
-export function generateTempPassword(year: number = new Date().getFullYear()): string {
-  const random4 = Math.floor(1000 + Math.random() * 9000);
-  return `THS@${year}#${random4}`;
+export async function generateTempPassword(_year?: number): Promise<string> {
+  return getDefaultTempPassword();
 }
 /**
  * Validates username format (supports both old and new formats)

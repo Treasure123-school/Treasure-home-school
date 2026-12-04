@@ -99,7 +99,7 @@ export async function registerUserCsvRoutes(app: Express) {
             // Create parent account - calculate correct sequence number
             const parentCount = existingUsernames.filter(u => u.startsWith(`THS-PAR-`)).length + 1;
             const parentUsername = generateUsername(parentRoleData.id, parentCount);
-            const parentPassword = generatePassword(currentYear);
+            const parentPassword = await generatePassword(currentYear);
             const parentPasswordHash = await bcrypt.hash(parentPassword, BCRYPT_ROUNDS);
 
             // Generate UUID for parent (required for PostgreSQL)
@@ -136,7 +136,7 @@ export async function registerUserCsvRoutes(app: Express) {
           // Create student account - calculate correct sequence number
           const studentCount = existingUsernames.filter(u => u.startsWith(`THS-STU-`)).length + 1;
           const studentUsername = generateUsername(studentRoleData.id, studentCount);
-          const studentPassword = generatePassword(currentYear);
+          const studentPassword = await generatePassword(currentYear);
           const studentPasswordHash = await bcrypt.hash(studentPassword, BCRYPT_ROUNDS);
 
           // Generate UUID for student (required for PostgreSQL)

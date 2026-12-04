@@ -264,6 +264,20 @@ export const parentProfiles = pgTable("parent_profiles", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+// Additional guardians linked to a student (supports multiple parents per child).
+// The primary guardian remains students.parent_id for backward compatibility.
+export const studentGuardians = pgTable("student_guardians", {
+  id: serial("id").primaryKey(),
+  parentId: varchar("parent_id", { length: 36 }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  studentId: varchar("student_id", { length: 36 }).notNull().references(() => students.id, { onDelete: 'cascade' }),
+  relationship: varchar("relationship", { length: 50 }).notNull().default('guardian'),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  studentGuardiansUnique: uniqueIndex("student_guardians_parent_student_idx").on(table.parentId, table.studentId),
+  studentGuardiansParentIdx: index("student_guardians_parent_idx").on(table.parentId),
+  studentGuardiansStudentIdx: index("student_guardians_student_idx").on(table.studentId),
+}));
+
 // Super Admin profiles table
 export const superAdminProfiles = pgTable("super_admin_profiles", {
   id: serial("id").primaryKey(),
@@ -308,7 +322,7 @@ export const systemSettings = pgTable("system_settings", {
   usernameParentPrefix: varchar("username_parent_prefix", { length: 50 }).notNull().default('THS-PAR'),
   usernameTeacherPrefix: varchar("username_teacher_prefix", { length: 50 }).notNull().default('THS-TCH'),
   usernameAdminPrefix: varchar("username_admin_prefix", { length: 50 }).notNull().default('THS-ADM'),
-  tempPasswordFormat: varchar("temp_password_format", { length: 100 }).notNull().default('THS@{year}#{random4}'),
+  tempPasswordFormat: varchar("temp_password_format", { length: 100 }).notNull().default('TreasureHomeSchool'),
   hideAdminAccountsFromAdmins: boolean("hide_admin_accounts_from_admins").notNull().default(true),
   testWeight: integer("test_weight").notNull().default(40),
   examWeight: integer("exam_weight").notNull().default(60),
@@ -1473,6 +1487,8 @@ export type AdminProfile = typeof adminProfiles.$inferSelect;
 export type InsertAdminProfile = typeof adminProfiles.$inferInsert;
 export type ParentProfile = typeof parentProfiles.$inferSelect;
 export type InsertParentProfile = typeof parentProfiles.$inferInsert;
+export type StudentGuardian = typeof studentGuardians.$inferSelect;
+export type InsertStudentGuardian = typeof studentGuardians.$inferInsert;
 export type SuperAdminProfile = typeof superAdminProfiles.$inferSelect;
 export type InsertSuperAdminProfile = typeof superAdminProfiles.$inferInsert;
 export type AcademicTerm = typeof academicTerms.$inferSelect;
@@ -2182,6 +2198,7 @@ export const insertTeacherProfileSchema = createInsertSchema(teacherProfiles).om
 export const insertAdminProfileSchema = createInsertSchema(adminProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 
 export const insertParentProfileSchema = createInsertSchema(parentProfiles).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertStudentGuardianSchema = createInsertSchema(studentGuardians).omit({ id: true, createdAt: true });
 
 export const insertStudentSubjectAssignmentSchema = createInsertSchema(studentSubjectAssignments).omit({ id: true, createdAt: true });
 

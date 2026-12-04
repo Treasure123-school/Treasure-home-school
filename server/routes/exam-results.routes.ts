@@ -88,6 +88,7 @@ export async function registerExamResultsRoutes(app: Express) {
       }
 
       // Update the exam result
+      const wasReleased = Boolean((result as any).resultReleasedAt);
       const updateData: any = {};
       if (testScore !== undefined) {
         updateData.score = testScore;
@@ -104,6 +105,32 @@ export async function registerExamResultsRoutes(app: Express) {
       realtimeService.emitTableChange('exam_results', 'UPDATE', updatedResult, result, teacherId);
 
       res.json(updatedResult);
+
+      if (testScore !== undefined && testScore !== null && !wasReleased) {
+        const maxVal = result.maxScore || exam.totalMarks || 100;
+        const percentage = maxVal > 0 ? Math.round(((updatedResult as any).score ?? testScore) / maxVal * 100) : null;
+        setImmediate(async () => {
+          try {
+            const { notifyParentsOfExamResultRelease } = await import('../modules/notifications/parent-notifications');
+            const parentIds = await notifyParentsOfExamResultRelease({
+              resultId,
+              studentId: result.studentId,
+              examId: result.examId,
+              percentage,
+            });
+            parentIds.forEach((parentId) => {
+              realtimeService.emitToUser(parentId, 'exam_result.released', {
+                resultId,
+                studentId: result.studentId,
+                examId: result.examId,
+                percentage,
+              });
+            });
+          } catch (e: any) {
+            console.warn('Could not notify parents of exam result release:', e?.message);
+          }
+        });
+      }
 
       // ── BUG-FIX: auto-sync updated score to report card (fire-and-forget) ──
       // Previously: score was saved in DB but never propagated to report_card_items.

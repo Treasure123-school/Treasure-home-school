@@ -152,34 +152,7 @@ export class DatabaseStorageStudentParentProfiles extends DatabaseStorageUserLif
 
 
   async getLinkedStudents(parentId: string): Promise<Student[]> {
-    const result = await this.db
-      .select({
-        id: schema.students.id,
-        admissionNumber: schema.students.admissionNumber,
-        classId: schema.students.classId,
-        parentId: schema.students.parentId,
-        department: schema.students.department,
-        admissionDate: schema.students.admissionDate,
-        emergencyContact: schema.students.emergencyContact,
-        emergencyPhone: schema.students.emergencyPhone,
-        medicalInfo: schema.students.medicalInfo,
-        guardianName: schema.students.guardianName,
-        createdAt: schema.students.createdAt,
-        firstName: schema.users.firstName,
-        lastName: schema.users.lastName,
-        email: schema.users.email,
-        phone: schema.users.phone,
-        address: schema.users.address,
-        dateOfBirth: schema.users.dateOfBirth,
-        gender: schema.users.gender,
-        profileImageUrl: schema.users.profileImageUrl,
-        className: schema.classes.name,
-      })
-      .from(schema.students)
-      .leftJoin(schema.users, eq(schema.students.id, schema.users.id))
-      .leftJoin(schema.classes, eq(schema.students.classId, schema.classes.id))
-      .where(eq(schema.students.parentId, parentId));
-
+    const result = await (this as any).getStudentsByParentId(parentId);
     return result.map((student: any) => {
       if (student && student.id) {
         const normalizedId = normalizeUuid(student.id);
@@ -326,10 +299,12 @@ export class DatabaseStorageStudentParentProfiles extends DatabaseStorageUserLif
         admissionNumber: schema.students.admissionNumber,
         classId: schema.students.classId,
         parentId: schema.students.parentId,
+        department: schema.students.department,
         admissionDate: schema.students.admissionDate,
         emergencyContact: schema.students.emergencyContact,
         emergencyPhone: schema.students.emergencyPhone,
         medicalInfo: schema.students.medicalInfo,
+        guardianName: schema.students.guardianName,
         createdAt: schema.students.createdAt,
       })
         .from(schema.students)

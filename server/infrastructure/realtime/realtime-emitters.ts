@@ -84,15 +84,22 @@ export abstract class RealtimeEmitters {
       this.emitToClass(data.classId.toString(), fullEventType, data);
     }
     
-    // For published reports, also notify parents of the student
-    // This ensures parents see real-time updates when report cards become available
-    if (eventType === 'published' && data.studentId && data.parentIds) {
-      const parentIds = Array.isArray(data.parentIds) ? data.parentIds : [data.parentIds];
-      parentIds.forEach((parentId: string) => {
-        this.emitToUser(parentId, fullEventType, { 
-          ...data, 
-          message: 'A new report card has been published for your child'
-        });
+    // For published reports notify every linked guardian (primary + additional)
+    // in real time and create a persisted in-app notification.
+    if (eventType === 'published') {
+      setImmediate(async () => {
+        try {
+          const { notifyParentsOfReportCardPublish } = await import('../../modules/notifications/parent-notifications');
+          const parentIds = await notifyParentsOfReportCardPublish(reportCardId, data?.studentId);
+          parentIds.forEach((parentId) => {
+            this.emitToUser(parentId, fullEventType, {
+              ...data,
+              message: 'A new report card has been published for your child',
+            });
+          });
+        } catch (error) {
+          console.warn('Could not notify parents about report card publish:', error);
+        }
       });
     }
     

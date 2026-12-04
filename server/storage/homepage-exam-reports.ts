@@ -492,7 +492,38 @@ export class DatabaseStorageHomepageExamReports extends DatabaseStorageStudentAn
     try {
       return await db.select()
         .from(schema.students)
-        .where(eq(schema.students.parentId, parentId));
+        .where(sql`(${schema.students.parentId} = ${parentId} OR ${schema.students.id} IN (
+          SELECT student_id FROM student_guardians WHERE parent_id = ${parentId}
+        ))`);
+    } catch (error) {
+      return [];
+    }
+  }
+
+  async getParentIdsForStudent(studentId: string): Promise<string[]> {
+    try {
+      const [student] = await db.select({ parentId: schema.students.parentId })
+        .from(schema.students)
+        .where(eq(schema.students.id, studentId))
+        .limit(1);
+      const guardianRows = await db.select({ parentId: schema.studentGuardians.parentId })
+        .from(schema.studentGuardians)
+        .where(eq(schema.studentGuardians.studentId, studentId));
+      return Array.from(new Set([
+        student?.parentId,
+        ...guardianRows.map((g: { parentId: string }) => g.parentId),
+      ].filter((id): id is string => Boolean(id))));
+    } catch (error) {
+      return [];
+    }
+  }
+
+  async getGuardianParentIds(studentId: string): Promise<string[]> {
+    try {
+      const rows = await db.select({ parentId: schema.studentGuardians.parentId })
+        .from(schema.studentGuardians)
+        .where(eq(schema.studentGuardians.studentId, studentId));
+      return rows.map((r: { parentId: string }) => r.parentId);
     } catch (error) {
       return [];
     }

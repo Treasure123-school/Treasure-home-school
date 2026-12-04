@@ -178,14 +178,6 @@ export default function ParentDashboard() {
 
   const quickActions = [
     {
-      title: 'My Children',
-      description: 'View student profiles',
-      icon: Users,
-      href: '/portal/parent/children',
-      gradient: 'from-primary/85 to-indigo-600',
-      bgGradient: 'from-primary/5 to-indigo-50 dark:from-primary/5 dark:to-indigo-950/20',
-    },
-    {
       title: 'Report Cards',
       description: 'Download academic reports',
       icon: FileText,
@@ -220,6 +212,36 @@ export default function ParentDashboard() {
         subtitle="Stay connected with your child's education"
         data-testid="parent-role-header"
       />
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <ParentStatCard
+          gradient="from-primary to-primary/80"
+          textColor="text-white/70"
+          label="Children" value={children.length} sublabel="Enrolled"
+          icon={Users} testId="stat-children"
+        />
+        <ParentStatCard
+          gradient="from-emerald-500 via-green-600 to-teal-600"
+          textColor="text-emerald-100"
+          label="Attendance" value={attendanceRate} suffix="%"
+          sublabel={selectedChild?.firstName ?? 'Selected child'}
+          icon={Calendar} loading={loadingAttendance} testId="stat-attendance"
+        />
+        <ParentStatCard
+          gradient="from-purple-500 via-violet-600 to-purple-600"
+          textColor="text-purple-100"
+          label="Avg. Score" value={avgGPA} suffix="%"
+          sublabel={`${gradesData.length} results`}
+          icon={TrendingUp} loading={loadingGrades} testId="stat-avg-score"
+        />
+        <ParentStatCard
+          gradient="from-amber-500 via-orange-600 to-red-500"
+          textColor="text-amber-100"
+          label="Announcements" value={announcements.length} sublabel="School updates"
+          icon={Bell} testId="stat-announcements"
+        />
+      </div>
 
       {/* Child Selector */}
       {children.length > 0 && (
@@ -272,38 +294,8 @@ export default function ParentDashboard() {
         </Card>
       )}
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ParentStatCard
-          gradient="from-primary to-primary/80"
-          textColor="text-white/70"
-          label="Children" value={children.length} sublabel="Enrolled"
-          icon={Users} testId="stat-children"
-        />
-        <ParentStatCard
-          gradient="from-emerald-500 via-green-600 to-teal-600"
-          textColor="text-emerald-100"
-          label="Attendance" value={attendanceRate} suffix="%"
-          sublabel={selectedChild?.firstName ?? 'Selected child'}
-          icon={Calendar} loading={loadingAttendance} testId="stat-attendance"
-        />
-        <ParentStatCard
-          gradient="from-purple-500 via-violet-600 to-purple-600"
-          textColor="text-purple-100"
-          label="Avg. Score" value={avgGPA} suffix="%"
-          sublabel={`${gradesData.length} results`}
-          icon={TrendingUp} loading={loadingGrades} testId="stat-avg-score"
-        />
-        <ParentStatCard
-          gradient="from-amber-500 via-orange-600 to-red-500"
-          textColor="text-amber-100"
-          label="Announcements" value={announcements.length} sublabel="School updates"
-          icon={Bell} testId="stat-announcements"
-        />
-      </div>
-
       {/* Quick Actions */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
         {quickActions.map((action) => {
           const Icon = action.icon;
           return (

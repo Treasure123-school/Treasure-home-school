@@ -120,18 +120,21 @@ export default function PortalLayout({ children, userRole, userName, userInitial
 
   // Auto-open the correct sidebar group based on the current route
   useEffect(() => {
-    if (userRole === 'admin') {
-      const academicRoutes = ['/classes', '/subjects', '/subject-manager', '/academic-terms', '/syllabus-topics', '/academics/curriculum', '/lesson-notes', '/lesson-note-library', '/academics/timetable'];
-      const studentRoutes = ['/students', '/parents', '/attendance'];
-      const staffRoutes = ['/teachers', '/users', '/job-vacancies', '/recovery-tools'];
-      const examRoutes = ['/exams', '/grading-queue', '/exam-analytics', '/question-bank', '/results'];
-      const financeRoutes = ['/billing-items', '/billing-payments', '/billing-outstanding', '/billing-reports'];
-      if (academicRoutes.some(p => location.includes(p))) { setOpenMenuKey('admin-academics'); return; }
-      if (studentRoutes.some(p => location.includes(p))) { setOpenMenuKey('admin-students'); return; }
-      if (staffRoutes.some(p => location.includes(p))) { setOpenMenuKey('admin-staff'); return; }
-      if (examRoutes.some(p => location.includes(p))) { setOpenMenuKey('admin-exams'); return; }
-      if (financeRoutes.some(p => location.includes(p))) { setOpenMenuKey('admin-finance'); return; }
-    }
+    if (userRole !== 'admin') return;
+    const adminRouteGroups: Array<{ key: string; prefixes: string[] }> = [
+      { key: 'admin-students', prefixes: ['/students', '/student-subjects'] },
+      { key: 'admin-staff', prefixes: ['/teachers', '/teacher-assignments', '/subject-manager/assign-teachers', '/job-vacancies'] },
+      { key: 'admin-attendance', prefixes: ['/attendance', '/academics/timetable'] },
+      { key: 'admin-academics', prefixes: ['/classes', '/subjects', '/subject-manager', '/academic-terms', '/syllabus-topics', '/academics/curriculum', '/curriculum-library', '/lesson-notes', '/lesson-note-library'] },
+      { key: 'admin-exams', prefixes: ['/exams', '/exam-sessions', '/exam-reports', '/question-bank', '/results', '/comment-templates'] },
+      { key: 'admin-finance', prefixes: ['/billing-items', '/billing-payments', '/billing-outstanding', '/billing-reports'] },
+      { key: 'admin-events', prefixes: ['/calendar', '/events', '/announcements', '/messages'] },
+      { key: 'admin-content', prefixes: ['/website', '/homepage-management', '/gallery'] },
+      { key: 'admin-reports', prefixes: ['/reports', '/online-users', '/audit-logs'] },
+      { key: 'admin-system', prefixes: ['/users', '/performance', '/recovery-tools'] },
+    ];
+    const activeGroup = adminRouteGroups.find(({ prefixes }) => prefixes.some((prefix) => location.startsWith(`/portal/admin${prefix}`)));
+    setOpenMenuKey(activeGroup?.key ?? null);
   }, [location, userRole]);
 
   useEffect(() => {
@@ -230,9 +233,8 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-students' : null),
             items: [
               { href: `/portal/${userRole}/students`, icon: Users, label: 'All Students' },
-              { href: `/portal/${userRole}/students/promotion`, icon: TrendingUp, label: 'Promotion & Rollover' },
-              { href: `/portal/${userRole}/parents`, icon: Users, label: 'Parents' },
-              { href: `/portal/${userRole}/attendance`, icon: Calendar, label: 'Attendance' },
+              { href: `/portal/${userRole}/students/promotion`, icon: TrendingUp, label: 'Student Promotion & Rollover' },
+              { href: `/portal/${userRole}/student-subjects`, icon: BookOpen, label: 'Student Subject Assignments' },
             ],
           },
           {
@@ -241,24 +243,33 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-staff' : null),
             items: [
               { href: `/portal/${userRole}/teachers`, icon: Users, label: 'Teachers' },
-              { href: `/portal/${userRole}/users`, icon: Users, label: 'All Users' },
-              { href: `/portal/${userRole}/job-vacancies`, icon: Briefcase, label: 'Job Vacancies' },
-              { href: `/portal/${userRole}/recovery-tools`, icon: RotateCcw, label: 'Recovery Tools' },
+              { href: `/portal/${userRole}/teacher-assignments`, icon: ClipboardList, label: 'Teacher-Class-Subject Assignments' },
+              { href: `/portal/${userRole}/subject-manager/assign-teachers`, icon: UserCheck, label: 'Assign Subject Teachers' },
+              { href: `/portal/${userRole}/job-vacancies`, icon: Briefcase, label: 'Job Vacancies & Applications' },
             ],
           },
+          { name: 'Parents & Guardians', href: `/portal/${userRole}/parents`, icon: Users },
           {
-            type: 'group', label: 'Academic Operations', icon: BookOpen,
+            type: 'group', label: 'Academics', icon: BookOpen,
             isOpen: openMenuKey === 'admin-academics',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-academics' : null),
             items: [
               { href: `/portal/${userRole}/classes`, icon: BookOpen, label: 'Classes' },
               { href: `/portal/${userRole}/subjects`, icon: BookOpen, label: 'Subjects' },
-              { href: `/portal/${userRole}/subject-manager/unified-assignment`, icon: ClipboardList, label: 'Subject Setup' },
+              { href: `/portal/${userRole}/subject-manager/unified-assignment`, icon: ClipboardList, label: 'Subject Setup (Unified Assignment)' },
               { href: `/portal/${userRole}/academic-terms`, icon: Calendar, label: 'Academic Terms' },
-              { href: `/portal/${userRole}/syllabus-topics`, icon: Layers, label: 'Syllabus Topics' },
-              { href: `/portal/${userRole}/academics/curriculum`, icon: BookMarked, label: 'Curriculum Library' },
-              { href: `/portal/${userRole}/lesson-notes`, icon: ClipboardCheck, label: 'Lesson Notes' },
-              { href: `/portal/${userRole}/lesson-note-library`, icon: Library, label: 'Note Library' },
+              { href: `/portal/${userRole}/syllabus-topics`, icon: Layers, label: 'Scheme of Work (Syllabus Topics)' },
+              { href: `/portal/${userRole}/academics/curriculum`, icon: BookMarked, label: 'Curriculum Template Library' },
+              { href: `/portal/${userRole}/lesson-notes`, icon: ClipboardCheck, label: 'Lesson Notes Review' },
+              { href: `/portal/${userRole}/lesson-note-library`, icon: Library, label: 'Lesson Note Library' },
+            ],
+          },
+          {
+            type: 'group', label: 'Attendance & Timetable', icon: Calendar,
+            isOpen: openMenuKey === 'admin-attendance',
+            setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-attendance' : null),
+            items: [
+              { href: `/portal/${userRole}/attendance`, icon: Calendar, label: 'Attendance' },
               { href: `/portal/${userRole}/academics/timetable`, icon: Clock, label: 'Timetable' },
             ],
           },
@@ -267,42 +278,45 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             isOpen: openMenuKey === 'admin-exams',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-exams' : null),
             items: [
-              { href: '/portal/admin/exams/manage', icon: PenTool, label: 'Assessment Management' },
-              { href: '/portal/admin/exams/overview', icon: BarChart3, label: 'Assessment Analytics' },
+              { href: '/portal/admin/exams/manage', icon: PenTool, label: 'Exam & Assessment Management' },
+              { href: '/portal/admin/exams/overview', icon: BarChart3, label: 'Exam Overview & Analytics' },
               { href: '/portal/admin/question-bank', icon: Database, label: 'Question Bank' },
-              { href: '/portal/admin/results/publishing', icon: FileText, label: 'Report Card' },
+              { href: '/portal/admin/exam-sessions', icon: ClipboardList, label: 'Exam Sessions' },
+              { href: '/portal/admin/exam-reports', icon: FileText, label: 'Exam Reports' },
+              { href: '/portal/admin/results/publishing', icon: FileText, label: 'Report Card Publishing' },
+              { href: '/portal/admin/comment-templates', icon: MessageSquare, label: 'Report Comment Templates' },
             ],
           },
           {
-            type: 'group', label: 'Billing & Payments', icon: DollarSign,
+            type: 'group', label: 'Finance & Billing', icon: DollarSign,
             isOpen: openMenuKey === 'admin-finance',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-finance' : null),
             items: [
-              { href: `/portal/${userRole}/billing-items`, icon: Receipt, label: 'Billing Items' },
-              { href: `/portal/${userRole}/billing-payments`, icon: CreditCard, label: 'Payments' },
-              { href: `/portal/${userRole}/billing-outstanding`, icon: Clock, label: 'Outstanding' },
+              { href: `/portal/${userRole}/billing-items`, icon: Receipt, label: 'Fee Items' },
+              { href: `/portal/${userRole}/billing-payments`, icon: CreditCard, label: 'Payment Records' },
+              { href: `/portal/${userRole}/billing-outstanding`, icon: Clock, label: 'Outstanding Balances' },
               { href: `/portal/${userRole}/billing-reports`, icon: BarChart3, label: 'Financial Reports' },
             ],
           },
           {
-            type: 'group', label: 'Communication & Events', icon: Calendar,
+            type: 'group', label: 'Communication & Calendar', icon: Calendar,
             isOpen: openMenuKey === 'admin-events',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-events' : null),
             items: [
+              { href: `/portal/${userRole}/messages`, icon: MessageSquare, label: 'Messages', unreadCount: unreadMessagesCount },
+              { href: `/portal/${userRole}/announcements`, icon: Megaphone, label: 'Announcements' },
               { href: `/portal/${userRole}/calendar`, icon: Calendar, label: 'School Calendar' },
               { href: `/portal/${userRole}/events`, icon: Bell, label: 'Events' },
-              { href: `/portal/${userRole}/announcements`, icon: Megaphone, label: 'Announcements' },
-              { href: `/portal/${userRole}/messages`, icon: MessageSquare, label: 'Messages', unreadCount: unreadMessagesCount },
             ],
           },
           {
-            type: 'group', label: 'Website Management', icon: Globe,
+            type: 'group', label: 'Website & Content', icon: Globe,
             isOpen: openMenuKey === 'admin-content',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-content' : null),
             items: [
-              { href: `/portal/${userRole}/website`, icon: Globe, label: 'Overview' },
-              { href: `/portal/${userRole}/homepage-management`, icon: ImageIcon, label: 'Homepage' },
-              { href: `/portal/${userRole}/website/gallery`, icon: Images, label: 'Gallery' },
+              { href: `/portal/${userRole}/website`, icon: Globe, label: 'Website Overview' },
+              { href: `/portal/${userRole}/homepage-management`, icon: ImageIcon, label: 'Homepage Management' },
+              { href: `/portal/${userRole}/website/gallery`, icon: Images, label: 'Gallery Management' },
               { href: `/portal/${userRole}/website/news`, icon: Newspaper, label: 'News & Blog' },
               { href: `/portal/${userRole}/website/faq`, icon: HelpCircle, label: 'FAQ' },
               { href: `/portal/${userRole}/website/about`, icon: BookOpen, label: 'About Page' },
@@ -311,14 +325,23 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             ],
           },
           {
-            type: 'group', label: 'Reports', icon: FileText,
+            type: 'group', label: 'Reports & Monitoring', icon: FileText,
             isOpen: openMenuKey === 'admin-reports',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-reports' : null),
             items: [
-              { href: `/portal/${userRole}/reports`, icon: BarChart3, label: 'Academic Reports' },
-              { href: `/portal/${userRole}/performance`, icon: Activity, label: 'Performance Analytics' },
-              { href: `/portal/${userRole}/online-users`, icon: Users, label: 'Live Activity' },
-              { href: `/portal/${userRole}/comment-templates`, icon: MessageSquare, label: 'Comment Templates' },
+              { href: `/portal/${userRole}/reports`, icon: BarChart3, label: 'Academic Reports & Analytics' },
+              { href: `/portal/${userRole}/online-users`, icon: Users, label: 'Online Users & Live Activity' },
+              { href: `/portal/${userRole}/audit-logs`, icon: ClipboardList, label: 'Audit Logs' },
+            ],
+          },
+          {
+            type: 'group', label: 'System & Security', icon: Shield,
+            isOpen: openMenuKey === 'admin-system',
+            setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-system' : null),
+            items: [
+              { href: `/portal/${userRole}/users`, icon: Users, label: 'All User Accounts' },
+              { href: `/portal/${userRole}/performance`, icon: Activity, label: 'System Performance Monitoring' },
+              { href: `/portal/${userRole}/recovery-tools`, icon: RotateCcw, label: 'Recovery Tools' },
             ],
           },
           { name: 'Settings', href: `/portal/${userRole}/settings`, icon: Settings },
@@ -327,7 +350,6 @@ export default function PortalLayout({ children, userRole, userName, userInitial
       case 'parent':
         return [
           ...baseNav,
-          { name: 'My Children', href: `/portal/${userRole}/children`, icon: Users },
           { name: 'Report Cards', href: `/portal/${userRole}/reports`, icon: FileText },
           { name: 'Attendance', href: `/portal/${userRole}/attendance`, icon: Calendar },
           { name: 'Grades', href: `/portal/${userRole}/grades`, icon: BookOpen },

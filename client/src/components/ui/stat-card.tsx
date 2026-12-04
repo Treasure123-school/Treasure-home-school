@@ -24,12 +24,12 @@ export function StatCard({
   }
   return (
     <Card data-testid={testId}>
-      <CardContent className="p-3">
-        <div className="flex items-center gap-2 mb-1">
-          <Icon className={`h-4 w-4 ${color}`} />
-          <span className="text-xs text-muted-foreground">{label}</span>
+      <CardContent className="p-3 sm:p-4">
+        <div className="flex items-center gap-2 mb-1.5">
+          <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${color}`} />
+          <span className="text-[11px] sm:text-xs text-muted-foreground">{label}</span>
         </div>
-        <p className={`text-xl font-bold ${color}`}>{value}</p>
+        <p className={`text-xl sm:text-2xl font-bold ${color}`}>{value}</p>
       </CardContent>
     </Card>
   );

@@ -166,7 +166,7 @@ export async function commitCSVImport(
 
       // Generate student credentials
       const studentUsername = await generateStudentUsername();
-      const studentPassword = generateTempPassword();
+      const studentPassword = await generateTempPassword();
       const passwordHash = await bcrypt.hash(studentPassword, 10);
 
       // Create student user
@@ -226,7 +226,7 @@ export async function commitCSVImport(
         } else {
           // Create new parent
           const parentUsername = await generateParentUsername();
-          const parentPassword = generateTempPassword();
+          const parentPassword = await generateTempPassword();
           const parentHash = await bcrypt.hash(parentPassword, 10);
 
           // Role IDs: 1=Super Admin, 2=Admin, 3=Teacher, 4=Student, 5=Parent

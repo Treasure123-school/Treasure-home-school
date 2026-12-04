@@ -21,13 +21,14 @@ import {
   Users, TrendingUp, TrendingDown, Award, Target, CheckCircle2,
   XCircle, Download, Search, ChevronUp, ChevronDown, ChevronsUpDown,
   BookOpen, Clock, Calendar, User, FileText, BarChart2, AlertCircle,
-  Activity, GraduationCap, Layers, RotateCcw, Loader2,
+  Activity, GraduationCap, Layers, RotateCcw, Loader2, Eye,
 } from 'lucide-react';
 import { QuestionRichText, questionTextToPlainText } from '@/components/question/QuestionRichText';
 import { format } from 'date-fns';
 import { StudentResultsToolbar } from '@/components/portal/StudentResultsToolbar';
 import { StudentResultMobileCard } from '@/components/portal/StudentResultMobileCard';
 import { StudentRowActionsMenu } from '@/components/portal/StudentRowActionsMenu';
+import { AnswerSheetDialog } from '@/components/portal/AnswerSheetDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -71,6 +72,7 @@ export interface AnalyticsData {
   gradeDistribution: Array<{ grade: string; label: string; count: number }>;
   scoreDistribution: Array<{ range: string; count: number }>;
   studentPerformance: Array<{
+    resultId: number;
     studentId: string;
     studentName: string;
     admissionNumber: string | null;
@@ -462,6 +464,7 @@ function StudentsTab({ analytics }: { analytics: AnalyticsData }) {
   const [sortKey, setSortKey] = useState<StudentSortKey>('position');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [retakeDialog, setRetakeDialog] = useState<{ studentId: string; studentName: string } | null>(null);
+  const [answerSheet, setAnswerSheet] = useState<{ resultId: number; studentName: string } | null>(null);
 
   const allowRetakeMutation = useMutation({
     mutationFn: async (studentId: string) => {
@@ -613,6 +616,12 @@ function StudentsTab({ analytics }: { analytics: AnalyticsData }) {
               passed={s.passed}
               testId={`card-student-${i}`}
               actions={[
+                ...(s.resultId ? [{
+                  label: 'Answer Sheet',
+                  icon: Eye,
+                  onClick: () => setAnswerSheet({ resultId: s.resultId, studentName: s.studentName }),
+                  testId: `button-answer-sheet-${i}`,
+                }] : []),
                 {
                   label: 'Allow Retake',
                   icon: RotateCcw,
@@ -700,6 +709,12 @@ function StudentsTab({ analytics }: { analytics: AnalyticsData }) {
                     <StudentRowActionsMenu
                       testId={`button-row-actions-${i}`}
                       actions={[
+                        ...(s.resultId ? [{
+                          label: 'Answer Sheet',
+                          icon: Eye,
+                          onClick: () => setAnswerSheet({ resultId: s.resultId, studentName: s.studentName }),
+                          testId: `button-answer-sheet-${i}`,
+                        }] : []),
                         {
                           label: 'Allow Retake',
                           icon: RotateCcw,
@@ -715,6 +730,13 @@ function StudentsTab({ analytics }: { analytics: AnalyticsData }) {
           </table>
         </div>
       </CardContent>
+
+      <AnswerSheetDialog
+        open={!!answerSheet}
+        onOpenChange={(open) => !open && setAnswerSheet(null)}
+        resultId={answerSheet?.resultId ?? null}
+        studentName={answerSheet?.studentName ?? ''}
+      />
 
       <AlertDialog
         open={!!retakeDialog}

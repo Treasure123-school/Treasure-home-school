@@ -53,6 +53,7 @@ export async function registerExamsAnalyticsRoutes(app: Express) {
           const passingPct = exam.passingScore ?? 50;
           const passed = pct >= passingPct;
           return {
+            resultId: r.id,
             studentId: r.studentId,
             studentName: student?.firstName || student?.lastName
               ? `${student.firstName || ''} ${student.lastName || ''}`.trim()

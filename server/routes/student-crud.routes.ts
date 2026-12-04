@@ -75,7 +75,7 @@ export function registerStudentCrudRoutes(app: Express) {
       const result = await db.transaction(async (tx: any) => {
         // Generate student credentials
         const studentUsername = await generateStudentUsername();
-        const studentPassword = generateStudentPassword();
+        const studentPassword = await generateStudentPassword();
         const passwordHash = await bcrypt.hash(studentPassword, BCRYPT_ROUNDS);
         const studentEmail = ''; // No auto-generated email
 
@@ -168,7 +168,7 @@ export function registerStudentCrudRoutes(app: Express) {
           } else {
             // Create new parent account
             const parentUsername = await generateParentUsername();
-            const parentPassword = generatePassword();
+            const parentPassword = await generatePassword();
             const parentHash = await bcrypt.hash(parentPassword, BCRYPT_ROUNDS);
             const parentEmail = ''; // No auto-generated email
 

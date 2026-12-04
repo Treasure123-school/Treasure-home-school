@@ -55,7 +55,11 @@ export class AuthController {
       res.json({ message: 'Password changed successfully' });
     } catch (error: any) {
       if (error instanceof ZodError) {
-        res.status(400).json({ message: 'Invalid password format' });
+        const errors = error.errors.map((issue) => issue.message);
+        res.status(400).json({
+          message: errors[0] || 'Password does not meet the required format',
+          errors,
+        });
         return;
       }
 

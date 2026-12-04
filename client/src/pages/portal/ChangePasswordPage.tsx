@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { KeyRound, Eye, EyeOff, CheckCircle, RotateCcw, ShieldCheck } from "lucide-react";
+import { getPasswordPolicyError, PASSWORD_POLICY_HINT } from "@/lib/password-policy";
 
 interface PasswordForm {
   currentPassword: string;
@@ -71,8 +72,9 @@ export default function ChangePasswordPage() {
       toast({ title: "Validation Error", description: "Please enter your current password.", variant: "destructive" });
       return;
     }
-    if (!form.newPassword || form.newPassword.length < 6) {
-      toast({ title: "Validation Error", description: "New password must be at least 6 characters.", variant: "destructive" });
+    const policyError = getPasswordPolicyError(form.newPassword);
+    if (policyError) {
+      toast({ title: "Validation Error", description: policyError, variant: "destructive" });
       return;
     }
     if (form.newPassword === form.currentPassword) {

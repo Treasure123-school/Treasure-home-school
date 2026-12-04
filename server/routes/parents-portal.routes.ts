@@ -10,9 +10,88 @@ import { generateParentUsername } from '../username-generator';
 import { students } from '@shared/schema.pg';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+
+function parentDbErrorMessage(error: any, fallback: string): string {
+  const code = error?.cause?.code || error?.code;
+  const raw = String(error?.message || '');
+  if (code === '23505' || /duplicate key|unique constraint/i.test(raw)) {
+    return 'A user with that email or generated username already exists. Please check the email and try again.';
+  }
+  if (code === '23503' || /foreign key/i.test(raw)) {
+    return 'One of the selected students no longer exists. Refresh the page and try again.';
+  }
+  if (code === '42P01' || /student_guardians|parent_profiles/i.test(raw)) {
+    return 'Parent database setup is not ready. Please restart the server so migrations can run, then try again.';
+  }
+  return fallback;
+}
 
 export async function registerParentsPortalRoutes(app: Express) {
+
+  const syncParentLinkedStudents = async (parentId: string) => {
+    const children = await storage.getStudentsByParentId(parentId);
+    await storage.updateParentProfile(parentId, {
+      linkedStudents: JSON.stringify(children.map((c: any) => c.id)),
+    });
+  };
+
+  const linkStudentToParent = async (parentId: string, studentId: string) => {
+    const [student] = await db
+      .select({ id: students.id, parentId: students.parentId })
+      .from(students)
+      .where(eq(students.id, studentId))
+      .limit(1);
+    if (!student) {
+      return { ok: false as const, message: 'Student not found' };
+    }
+    if (!student.parentId) {
+      await storage.updateStudent(studentId, { studentPatch: { parentId } });
+    }
+    await db
+      .insert(schema.studentGuardians)
+      .values({ parentId, studentId })
+      .onConflictDoNothing();
+    invalidateVisibilityCache({ studentId });
+    await syncParentLinkedStudents(parentId);
+    return { ok: true as const, wasPrimary: student.parentId === parentId };
+  };
+
+  const unlinkStudentFromParent = async (parentId: string, studentId: string) => {
+    const [student] = await db
+      .select({ id: students.id, parentId: students.parentId })
+      .from(students)
+      .where(eq(students.id, studentId))
+      .limit(1);
+    if (!student) {
+      return { ok: false as const, message: 'Student not found' };
+    }
+
+    await db
+      .delete(schema.studentGuardians)
+      .where(and(
+        eq(schema.studentGuardians.parentId, parentId),
+        eq(schema.studentGuardians.studentId, studentId),
+      ));
+
+    if (student.parentId === parentId) {
+      const [nextGuardian] = await db
+        .select({ parentId: schema.studentGuardians.parentId })
+        .from(schema.studentGuardians)
+        .where(eq(schema.studentGuardians.studentId, studentId))
+        .limit(1);
+      await storage.updateStudent(studentId, {
+        studentPatch: { parentId: nextGuardian?.parentId ?? null },
+      });
+      if (nextGuardian?.parentId) {
+        await syncParentLinkedStudents(nextGuardian.parentId);
+      }
+    }
+
+    invalidateVisibilityCache({ studentId });
+    await syncParentLinkedStudents(parentId);
+    return { ok: true as const };
+  };
 
   // File storage already initialized in server/index.ts
 
@@ -49,16 +128,32 @@ export async function registerParentsPortalRoutes(app: Express) {
         storage.getAllClasses(),
         storage.getAllUsers(),
       ]);
+      let allGuardians: any[] = [];
+      try {
+        allGuardians = await db.select().from(schema.studentGuardians);
+      } catch (guardianError) {
+        console.warn('[PARENTS] student_guardians unavailable; using primary parent links only:', guardianError);
+      }
 
       const userMap: Record<string, any> = {};
       allUsers.forEach((u: any) => { userMap[u.id] = u; });
       const classMap: Record<number, any> = {};
       allClasses.forEach((c: any) => { classMap[c.id] = c; });
+      const studentMap: Record<string, any> = {};
+      allStudents.forEach((s: any) => { studentMap[s.id] = s; });
 
       const parents = parentUsers.map((parent: any) => {
-        const linkedStudents = allStudents
-          .filter((s: any) => s.parentId === parent.id)
-          .map((s: any) => {
+        const linkedIds = new Set<string>(
+          allStudents.filter((s: any) => s.parentId === parent.id).map((s: any) => s.id),
+        );
+        allGuardians
+          .filter((g: any) => g.parentId === parent.id)
+          .forEach((g: any) => linkedIds.add(g.studentId));
+
+        const linkedStudents = Array.from(linkedIds)
+          .map((sid) => {
+            const s = studentMap[sid];
+            if (!s) return null;
             const su = userMap[s.id];
             const cls = classMap[s.classId];
             return {
@@ -69,15 +164,20 @@ export async function registerParentsPortalRoutes(app: Express) {
               username: su?.username ?? '',
               className: cls?.name ?? '',
               classId: s.classId,
+              isPrimary: s.parentId === parent.id,
             };
-          });
+          })
+          .filter((s: any): s is NonNullable<typeof s> => Boolean(s));
         const { passwordHash: _, ...safeParent } = parent;
         return { ...safeParent, linkedStudents };
       });
 
       res.json(parents);
     } catch (error: any) {
-      res.status(500).json({ message: error.message || 'Failed to fetch parents' });
+      console.error('[PARENTS] Fetch parents failed:', error);
+      res.status(500).json({
+        message: parentDbErrorMessage(error, 'Could not load parents. Please refresh and try again.'),
+      });
     }
   });
 
@@ -132,6 +232,9 @@ export async function registerParentsPortalRoutes(app: Express) {
 
   // Create a new parent
   app.post('/api/parents', authenticateUser, authorizeRoles(ROLES.ADMIN), async (req, res) => {
+    let createdParentId: string | null = null;
+    const originalParents = new Map<string, string | null>();
+
     try {
       const { firstName, lastName, email, phone, gender, studentIds = [] } = req.body;
       if (!firstName || !lastName) {
@@ -141,16 +244,33 @@ export async function registerParentsPortalRoutes(app: Express) {
       const parentRole = await storage.getRoleByName('Parent');
       if (!parentRole) return res.status(500).json({ message: 'Parent role not found' });
 
+      const uniqueStudentIds: string[] = Array.from(new Set<string>(
+        Array.isArray(studentIds) ? studentIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0) : [],
+      ));
+      if (uniqueStudentIds.length > 0) {
+        const foundStudents = await db
+          .select({ id: students.id, parentId: students.parentId })
+          .from(students)
+          .where(inArray(students.id, uniqueStudentIds));
+        if (foundStudents.length !== uniqueStudentIds.length) {
+          return res.status(400).json({ message: 'One or more selected students were not found' });
+        }
+        for (const student of foundStudents) {
+          originalParents.set(student.id, student.parentId ?? null);
+        }
+      }
+
       const { generateParentUsername, generateTempPassword } = await import('../username-generator');
       const username = await generateParentUsername();
-      const plainPassword = generateTempPassword();
+      const plainPassword = await generateTempPassword();
       const passwordHash = await bcrypt.hash(plainPassword, BCRYPT_ROUNDS);
 
       const newUser = await storage.createUser({
         id: crypto.randomUUID(),
-        firstName,
-        lastName,
-        email: email || null,
+        firstName: String(firstName).trim(),
+        lastName: String(lastName).trim(),
+        // users.email is NOT NULL; the parent form allows email to be optional.
+        email: (typeof email === 'string' ? email.trim() : '') || `${username.toLowerCase()}@parent.local`,
         phone: phone || null,
         gender: gender || null,
         username,
@@ -160,21 +280,20 @@ export async function registerParentsPortalRoutes(app: Express) {
         status: 'active',
         mustChangePassword: true,
       } as any);
+      createdParentId = newUser.id;
 
       // Create parent profile
       await storage.createParentProfile({
         userId: newUser.id,
-        linkedStudents: JSON.stringify(studentIds),
+        linkedStudents: JSON.stringify(uniqueStudentIds),
         occupation: null,
         contactPreference: null,
       });
 
-      // Link each student to this parent
-      if (Array.isArray(studentIds) && studentIds.length > 0) {
-        for (const sid of studentIds) {
-          await storage.updateStudent(sid, { studentPatch: { parentId: newUser.id } });
-          invalidateVisibilityCache({ studentId: sid });
-        }
+      // Link each student. Existing guardians are preserved; the new parent
+      // becomes a co-guardian when the student already has a primary parent.
+      for (const sid of uniqueStudentIds) {
+        await linkStudentToParent(newUser.id, sid);
       }
 
       const { passwordHash: _, ...safeUser } = newUser;
@@ -183,7 +302,30 @@ export async function registerParentsPortalRoutes(app: Express) {
         credentials: { username, password: plainPassword },
       });
     } catch (error: any) {
-      res.status(500).json({ message: error.message || 'Failed to create parent' });
+      if (createdParentId) {
+        try {
+          for (const [studentId, originalParentId] of originalParents) {
+            const [current] = await db
+              .select({ parentId: students.parentId })
+              .from(students)
+              .where(eq(students.id, studentId))
+              .limit(1);
+            if (current?.parentId === createdParentId) {
+              await storage.updateStudent(studentId, { studentPatch: { parentId: originalParentId } });
+            }
+          }
+          await db.delete(schema.users).where(eq(schema.users.id, createdParentId));
+        } catch (cleanupError) {
+          console.error('[PARENTS] Failed to roll back parent creation:', cleanupError);
+        }
+      }
+
+      console.error('[PARENTS] Create parent failed:', error);
+      const code = error?.cause?.code || error?.code;
+      const status = code === '23505' ? 409 : code === '23503' ? 400 : code === '42P01' ? 503 : 500;
+      res.status(status).json({
+        message: parentDbErrorMessage(error, 'Could not create the parent account. Please try again.'),
+      });
     }
   });
 
@@ -193,13 +335,25 @@ export async function registerParentsPortalRoutes(app: Express) {
       const { id } = req.params;
       const { firstName, lastName, email, phone, gender } = req.body;
 
-      const updated = await storage.updateUser(id, { firstName, lastName, email, phone, gender });
+      const existing = await storage.getUser(id);
+      if (!existing) return res.status(404).json({ message: 'Parent not found' });
+
+      const updated = await storage.updateUser(id, {
+        firstName,
+        lastName,
+        email: typeof email === 'string' && email.trim() ? email.trim() : existing.email,
+        phone,
+        gender,
+      });
       if (!updated) return res.status(404).json({ message: 'Parent not found' });
 
       const { passwordHash: _, ...safe } = updated;
       res.json(safe);
     } catch (error: any) {
-      res.status(500).json({ message: error.message || 'Failed to update parent' });
+      console.error('[PARENTS] Update parent failed:', error);
+      res.status(500).json({
+        message: parentDbErrorMessage(error, 'Could not update the parent. Please try again.'),
+      });
     }
   });
 
@@ -212,20 +366,31 @@ export async function registerParentsPortalRoutes(app: Express) {
         return res.status(400).json({ message: 'studentIds array is required' });
       }
 
-      for (const sid of studentIds) {
-        await storage.updateStudent(sid, { studentPatch: { parentId } });
-        invalidateVisibilityCache({ studentId: sid });
+      const uniqueStudentIds: string[] = Array.from(new Set<string>(
+        studentIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0),
+      ));
+      const parent = await storage.getUser(parentId);
+      if (!parent || parent.roleId !== (await storage.getRoleByName('Parent'))?.id) {
+        return res.status(404).json({ message: 'Parent not found' });
+      }
+      const foundStudents = await db
+        .select({ id: students.id })
+        .from(students)
+        .where(inArray(students.id, uniqueStudentIds));
+      if (foundStudents.length !== uniqueStudentIds.length) {
+        return res.status(400).json({ message: 'One or more selected students were not found' });
       }
 
-      // Update parent profile linkedStudents
-      const profile = await storage.getParentProfile(parentId);
-      const current: string[] = profile ? JSON.parse(profile.linkedStudents || '[]') : [];
-      const merged = Array.from(new Set([...current, ...studentIds]));
-      await storage.updateParentProfile(parentId, { linkedStudents: JSON.stringify(merged) });
+      for (const sid of uniqueStudentIds) {
+        await linkStudentToParent(parentId, sid);
+      }
 
-      res.json({ message: `Linked ${studentIds.length} student(s) successfully` });
+      res.json({ message: `Linked ${uniqueStudentIds.length} student(s) successfully` });
     } catch (error: any) {
-      res.status(500).json({ message: error.message || 'Failed to link students' });
+      console.error('[PARENTS] Link students failed:', error);
+      res.status(500).json({
+        message: parentDbErrorMessage(error, 'Could not link the selected students. Please try again.'),
+      });
     }
   });
 
@@ -233,20 +398,17 @@ export async function registerParentsPortalRoutes(app: Express) {
   app.delete('/api/parents/:id/unlink/:studentId', authenticateUser, authorizeRoles(ROLES.ADMIN), async (req, res) => {
     try {
       const { id: parentId, studentId } = req.params;
-      await storage.updateStudent(studentId, { studentPatch: { parentId: null } });
-      invalidateVisibilityCache({ studentId });
-
-      // Remove from parent profile linkedStudents
-      const profile = await storage.getParentProfile(parentId);
-      if (profile) {
-        const current: string[] = JSON.parse(profile.linkedStudents || '[]');
-        const updated = current.filter(sid => sid !== studentId);
-        await storage.updateParentProfile(parentId, { linkedStudents: JSON.stringify(updated) });
+      const result = await unlinkStudentFromParent(parentId, studentId);
+      if (!result.ok) {
+        return res.status(404).json({ message: result.message });
       }
 
       res.json({ message: 'Student unlinked successfully' });
     } catch (error: any) {
-      res.status(500).json({ message: error.message || 'Failed to unlink student' });
+      console.error('[PARENTS] Unlink student failed:', error);
+      res.status(500).json({
+        message: parentDbErrorMessage(error, 'Could not unlink the student. Please try again.'),
+      });
     }
   });
 
@@ -304,6 +466,80 @@ export async function registerParentsPortalRoutes(app: Express) {
     }
   });
 
+  // GET /api/parent/overview - Aggregate performance for every linked child
+  app.get('/api/parent/overview', authenticateUser, authorizeRoles(ROLES.PARENT, ROLES.ADMIN), async (req, res) => {
+    try {
+      const parentId = req.user!.id;
+      const students = await storage.getStudentsByParentId(parentId);
+
+      const overview = await Promise.all(students.map(async (s: any) => {
+        const [userInfo, classInfo, rawResults, attendance, publishedReports] = await Promise.all([
+          storage.getUser(s.id),
+          s.classId ? storage.getClass(s.classId) : Promise.resolve(null),
+          storage.getExamResultsByStudent(s.id),
+          storage.getAttendanceByStudent(s.id),
+          db.select({ id: schema.reportCards.id })
+            .from(schema.reportCards)
+            .where(and(
+              eq(schema.reportCards.studentId, s.id),
+              eq(schema.reportCards.status, 'published'),
+            )),
+        ]);
+
+        const releasedResults = [];
+        for (const result of rawResults as any[]) {
+          const exam = result.examId ? await storage.getExamById(result.examId) : null;
+          const autoGradingEnabled = (exam as any)?.autoGradingEnabled !== false;
+          if (!result.resultReleasedAt && !autoGradingEnabled) continue;
+          const score = result.score ?? result.marksObtained ?? 0;
+          const maxScore = result.maxScore ?? exam?.totalMarks ?? 100;
+          const percentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+          let subjectName = '';
+          if (exam?.subjectId) {
+            const subject = await storage.getSubject(exam.subjectId);
+            subjectName = subject?.name ?? '';
+          }
+          releasedResults.push({
+            id: result.id,
+            examName: exam?.name ?? 'Exam',
+            subjectName,
+            percentage,
+            grade: result.grade ?? null,
+            examDate: exam?.date ?? null,
+            sortDate: new Date(exam?.date || result.updatedAt || result.createdAt || 0).getTime(),
+          });
+        }
+
+        releasedResults.sort((a, b) => b.sortDate - a.sortDate);
+        const averagePercentage = releasedResults.length > 0
+          ? Math.round(releasedResults.reduce((sum, r) => sum + r.percentage, 0) / releasedResults.length)
+          : 0;
+        const total = attendance.length;
+        const present = attendance.filter((r: any) => r.status === 'Present').length;
+        const late = attendance.filter((r: any) => r.status === 'Late').length;
+
+        return {
+          id: s.id,
+          firstName: userInfo?.firstName ?? '',
+          lastName: userInfo?.lastName ?? '',
+          admissionNumber: s.admissionNumber,
+          classId: s.classId,
+          className: classInfo?.name ?? null,
+          averagePercentage,
+          resultsCount: releasedResults.length,
+          reportCardCount: publishedReports.length,
+          attendanceRate: total > 0 ? Math.round(((present + late) / total) * 100) : 0,
+          attendanceTotal: total,
+          latestResult: releasedResults[0] ?? null,
+        };
+      }));
+
+      res.json(overview);
+    } catch (error) {
+      res.status(500).json({ message: 'Failed to fetch parent overview' });
+    }
+  });
+
   // GET /api/parent/child-reports/:childId - Report cards for a specific child
   app.get('/api/parent/child-reports/:childId', authenticateUser, authorizeRoles(ROLES.PARENT, ROLES.ADMIN), async (req, res) => {
     try {
@@ -315,9 +551,17 @@ export async function registerParentsPortalRoutes(app: Express) {
         children.some((c: any) => c.id === childId);
       if (!isOwner) return res.status(403).json({ message: 'Access denied' });
 
+      const termId = req.query.termId ? Number(req.query.termId) : null;
+      const reportCardFilters = [
+        eq(schema.reportCards.studentId, childId),
+        eq(schema.reportCards.status, 'published'),
+      ];
+      if (Number.isFinite(termId)) {
+        reportCardFilters.push(eq(schema.reportCards.termId, termId as number));
+      }
       const reportCards = await db.select()
         .from(schema.reportCards)
-        .where(and(eq(schema.reportCards.studentId, childId), eq(schema.reportCards.status, 'published')))
+        .where(and(...reportCardFilters))
         .orderBy(desc(schema.reportCards.createdAt));
 
       const userInfo = await storage.getUser(childId);
@@ -472,7 +716,7 @@ export async function registerParentsPortalRoutes(app: Express) {
       if (!isOwner) return res.status(403).json({ message: 'Access denied' });
 
       const results = await storage.getExamResultsByStudent(childId);
-      const enriched = await Promise.all(results.map(async (r: any) => {
+      const enriched = (await Promise.all(results.map(async (r: any) => {
         let examName = 'Unknown Exam';
         let subjectName = 'Unknown';
         let examDate = null;
@@ -480,12 +724,14 @@ export async function registerParentsPortalRoutes(app: Express) {
         let termId: number | null = null;
         let termName: string | null = null;
         let termYear: string | null = null;
+        let autoGradingEnabled = true;
         if (r.examId) {
           const exam = await storage.getExamById(r.examId);
           if (exam) {
             examName = exam.name;
             examDate = exam.date;
             examType = exam.examType ?? 'exam';
+            autoGradingEnabled = (exam as any).autoGradingEnabled !== false;
             if (exam.subjectId) {
               const subj = await storage.getSubject(exam.subjectId!);
               subjectName = subj?.name ?? 'Unknown';
@@ -503,8 +749,8 @@ export async function registerParentsPortalRoutes(app: Express) {
         const score = r.score ?? r.marksObtained ?? 0;
         const maxScore = r.maxScore ?? 100;
         const percentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-        return { ...r, examName, subjectName, examDate, examType, score, maxScore, percentage, termId, termName, termYear };
-      }));
+        return { ...r, examName, subjectName, examDate, examType, score, maxScore, percentage, termId, termName, termYear, autoGradingEnabled };
+      }))).filter((r: any) => Boolean(r.resultReleasedAt) || r.autoGradingEnabled);
       res.json(enriched);
     } catch (error) {
       res.status(500).json({ message: 'Failed to fetch grades' });

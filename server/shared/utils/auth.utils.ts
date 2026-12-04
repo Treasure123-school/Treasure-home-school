@@ -2,21 +2,8 @@
  * Authentication Utilities
  * Username and password generation following THS branding standards
  */
-import crypto from 'crypto';
 import { ROLE_CODES, ROLE_IDS } from '@shared/role-constants';
-
-/**
- * Generate a cryptographically strong random string for passwords
- */
-function generateRandomString(length: number): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*';
-  const bytes = crypto.randomBytes(length);
-  let result = '';
-  for (let i = 0; i < length; i++) {
-    result += chars[bytes[i] % chars.length];
-  }
-  return result;
-}
+import { getDefaultTempPassword } from '../../core/utils/default-temp-password';
 
 /**
  * Generate THS-branded username
@@ -29,12 +16,10 @@ export function generateUsername(roleId: number, number: number): string {
 }
 
 /**
- * Generate THS-branded password
- * Format: THS@<YEAR>#<RANDOM> (e.g., THS@2025#aB3k9Mx2Pq7R)
+ * Returns the shared temporary password used for newly-created accounts.
  */
-export function generatePassword(year: string = new Date().getFullYear().toString()): string {
-  const randomPart = generateRandomString(12);
-  return `THS@${year}#${randomPart}`;
+export async function generatePassword(_year?: string): Promise<string> {
+  return getDefaultTempPassword();
 }
 
 /**
@@ -45,11 +30,10 @@ export function generateStudentUsername(nextNumber: number): string {
 }
 
 /**
- * Generate student password
+ * Returns the shared temporary password used for newly-created student accounts.
  */
-export function generateStudentPassword(currentYear: string = new Date().getFullYear().toString()): string {
-  const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
-  return `THS@${currentYear}#${randomHex}`;
+export async function generateStudentPassword(_currentYear?: string): Promise<string> {
+  return getDefaultTempPassword();
 }
 
 /**

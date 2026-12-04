@@ -15,6 +15,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/lib/auth';
 import { Link, useLocation } from 'wouter';
 import { getRoleNameById, getPortalByRoleId } from '@/lib/roles';
+import { getPasswordPolicyError, PASSWORD_POLICY_HINT } from '@/lib/password-policy';
+
 const schoolLogo = '/images/school-logo-orig.png';
 
 interface SettingsData {
@@ -34,11 +36,16 @@ const loginSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
-  newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+  newPassword: z.string().min(1, 'New password is required'),
   confirmPassword: z.string().min(1, 'Please confirm your password'),
-}).refine((data) => data.newPassword === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ["confirmPassword"],
+}).superRefine((data, ctx) => {
+  const policyError = getPasswordPolicyError(data.newPassword);
+  if (policyError) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['newPassword'], message: policyError });
+  }
+  if (data.newPassword !== data.confirmPassword) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['confirmPassword'], message: "Passwords don't match" });
+  }
 });
 
 type LoginForm = z.infer<typeof loginSchema>;
@@ -641,7 +648,7 @@ export default function Login() {
                   type={showNewPassword ? "text" : "password"}
                   {...registerPassword('newPassword')}
                   className="h-11 pr-10"
-                  placeholder="Enter new password (min. 6 characters)"
+                  placeholder="Enter new password"
                   data-testid="input-new-password"
                 />
                 <button
@@ -653,8 +660,10 @@ export default function Login() {
                   {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-              {passwordErrors.newPassword && (
+              {passwordErrors.newPassword ? (
                 <p className="text-destructive text-sm">{passwordErrors.newPassword.message}</p>
+              ) : (
+                <p className="text-muted-foreground text-xs">{PASSWORD_POLICY_HINT}</p>
               )}
             </div>
 

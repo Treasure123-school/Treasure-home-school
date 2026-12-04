@@ -323,15 +323,6 @@ export function ParentDashboardSkeleton() {
       {/* Welcome banner — parent does not show date badge */}
       <DashboardWelcomeSkeleton showDate={false} className="" />
 
-      {/* Child Selector card */}
-      <div className="rounded-xl border-2 border-primary/30 bg-gradient-to-r from-primary/5 to-primary/10 p-4 sm:p-6 flex items-center gap-4">
-        <SkeletonShimmer className="h-12 w-12 rounded-xl flex-shrink-0" />
-        <div className="space-y-2 flex-1 min-w-0">
-          <SkeletonShimmer className="h-5 w-48" />
-          <SkeletonShimmer className="h-4 w-64" />
-        </div>
-      </div>
-
       {/* Stats — fully coloured gradient cards, grid-cols-2 on mobile */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         {parentCardGradients.map((gradient, i) => (
@@ -353,24 +344,20 @@ export function ParentDashboardSkeleton() {
         ))}
       </div>
 
-      {/* Quick Actions — 4-column grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {[1, 2, 3, 4].map((i) => (
-          <SkeletonShimmer key={i} className="h-28 w-full rounded-xl" />
-        ))}
+      {/* Child Selector card */}
+      <div className="rounded-xl border-2 border-primary/30 bg-gradient-to-r from-primary/5 to-primary/10 p-4 sm:p-6 flex items-center gap-4">
+        <SkeletonShimmer className="h-12 w-12 rounded-xl flex-shrink-0" />
+        <div className="space-y-2 flex-1 min-w-0">
+          <SkeletonShimmer className="h-5 w-48" />
+          <SkeletonShimmer className="h-4 w-64" />
+        </div>
       </div>
 
-      {/* Children Overview card */}
-      <div className="rounded-lg bg-card shadow-sm border border-border">
-        <div className="p-4 sm:p-6 border-b flex items-center justify-between">
-          <SkeletonShimmer className="h-5 w-40" />
-          <SkeletonShimmer className="h-8 w-16" />
-        </div>
-        <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-          {[1, 2].map((i) => (
-            <SkeletonShimmer key={i} className="h-32 w-full rounded-lg" />
-          ))}
-        </div>
+      {/* Quick Actions — 3-column grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+        {[1, 2, 3].map((i) => (
+          <SkeletonShimmer key={i} className="h-28 w-full rounded-xl" />
+        ))}
       </div>
 
       {/* Recent Grades + Announcements */}
