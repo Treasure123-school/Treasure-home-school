@@ -630,7 +630,7 @@ export default function StudentExams() {
           return new Date(a.date).getTime() - new Date(b.date).getTime();
         case 'date-desc':
         default:
-          return new Date(b.date).getTime() - new Date(a.date).getTime();
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       }
     });
   }, [exams, examSearchTerm, examSubjectFilter, examTermFilter, examStatusFilter, examSortBy, studentExamSessions]);

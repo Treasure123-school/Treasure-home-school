@@ -92,7 +92,7 @@ export function useExamManager() {
         case 'name-asc': return a.name.localeCompare(b.name);
         case 'name-desc': return b.name.localeCompare(a.name);
         case 'date-asc': return new Date(a.date).getTime() - new Date(b.date).getTime();
-        case 'date-desc': return new Date(b.date).getTime() - new Date(a.date).getTime();
+        case 'date-desc': return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         case 'duration-asc': return (a.timeLimit ?? 0) - (b.timeLimit ?? 0);
         case 'duration-desc': return (b.timeLimit ?? 0) - (a.timeLimit ?? 0);
         default: return 0;

@@ -114,7 +114,7 @@ export class DatabaseStorageAttendanceExams extends DatabaseStorageStudentParent
   async getAllExams(): Promise<Exam[]> {
     try {
       const result = await db.select().from(schema.exams)
-        .orderBy(desc(schema.exams.date));
+        .orderBy(desc(schema.exams.createdAt));
       return result || [];
     } catch (error) {
       return [];
@@ -133,7 +133,7 @@ export class DatabaseStorageAttendanceExams extends DatabaseStorageStudentParent
     try {
       const result = await db.select().from(schema.exams)
         .where(eq(schema.exams.classId, classId))
-        .orderBy(desc(schema.exams.date));
+        .orderBy(desc(schema.exams.createdAt));
       return result || [];
     } catch (error) {
       return [];
@@ -148,7 +148,7 @@ export class DatabaseStorageAttendanceExams extends DatabaseStorageStudentParent
           eq(schema.exams.classId, classId),
           eq(schema.exams.termId, termId)
         ))
-        .orderBy(desc(schema.exams.date));
+        .orderBy(desc(schema.exams.createdAt));
       return result || [];
     } catch (error) {
       return [];
