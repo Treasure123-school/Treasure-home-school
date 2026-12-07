@@ -22,6 +22,11 @@ const app = express();
 // Trust proxy - CRITICAL for Render deployment (enables secure cookies behind reverse proxy)
 app.set('trust proxy', 1);
 
+// Lightweight uptime-monitor endpoint (no DB, minimal bandwidth)
+app.get('/ping', (_req, res) => {
+  res.status(200).type('text/plain').send('OK');
+});
+
 // CORS configuration for Vercel frontend and localhost
 const allowedOrigins = (process.env.NODE_ENV === 'development'
   ? [
@@ -310,6 +315,29 @@ function sanitizeLogData(data: any): any {
     if (pool) {
       await pool.query(`ALTER TABLE exam_results ADD COLUMN IF NOT EXISTS result_released_at timestamp;`);
       console.log('✅ DB migration: exam_results.result_released_at ensured');
+    }
+  } catch (err: any) {
+    console.error(`❌ DB migration failed: ${err.message}`);
+  }
+  try {
+    const { getPgPool } = await import("./db");
+    const pool = getPgPool();
+    if (pool) {
+      await pool.query(`
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS min_password_length integer NOT NULL DEFAULT 8;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS require_password_numbers boolean NOT NULL DEFAULT true;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS require_password_letters boolean NOT NULL DEFAULT true;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS require_password_special boolean NOT NULL DEFAULT true;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS max_failed_login_attempts integer NOT NULL DEFAULT 5;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS enable_lock_account boolean NOT NULL DEFAULT true;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS lockout_duration integer NOT NULL DEFAULT 15;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS password_reset_expiry integer NOT NULL DEFAULT 30;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS invalidate_old_password_on_reset boolean NOT NULL DEFAULT true;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS enable_two_factor boolean NOT NULL DEFAULT false;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS two_factor_target varchar(20) NOT NULL DEFAULT 'admins';
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS logout_on_password_change boolean NOT NULL DEFAULT true;
+      `);
+      console.log('✅ DB migration: security policy columns ensured');
     }
   } catch (err: any) {
     console.error(`❌ DB migration failed: ${err.message}`);

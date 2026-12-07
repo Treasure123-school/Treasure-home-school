@@ -39,25 +39,56 @@ const resetPasswordSchema = z.object({
 });
 
 // Rate limiting configuration
-const MAX_LOGIN_ATTEMPTS = 5;
+const DEFAULT_MAX_LOGIN_ATTEMPTS = 5;
 const RATE_LIMIT_WINDOW = 15 * 60 * 1000; // 15 minutes
 const MAX_RATE_LIMIT_VIOLATIONS = 3;
 const LOCKOUT_VIOLATION_WINDOW = 60 * 60 * 1000; // 1 hour
-const ACCOUNT_LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+const DEFAULT_LOCKOUT_DURATION_MINUTES = 15;
 const BCRYPT_ROUNDS = 10;
+const SETTINGS_CACHE_TTL_MS = 60 * 1000;
+
+type LoginSecurityPolicy = {
+  maxFailedLoginAttempts: number;
+  enableLockAccount: boolean;
+  lockoutDurationMinutes: number;
+};
 
 // In-memory rate limiting (move to Redis in production)
 const loginAttempts = new Map<string, { count: number; lastAttempt: number }>();
 const lockoutViolations = new Map<string, { count: number; timestamps: number[] }>();
 const failedLoginAttemptsByUser = new Map<string, { count: number; lastAttempt: number }>();
+let cachedLoginSecurityPolicy: { value: LoginSecurityPolicy; expiresAt: number } | null = null;
 
 export class AuthService {
+  private async getLoginSecurityPolicy(): Promise<LoginSecurityPolicy> {
+    const now = Date.now();
+    if (cachedLoginSecurityPolicy && cachedLoginSecurityPolicy.expiresAt > now) {
+      return cachedLoginSecurityPolicy.value;
+    }
+
+    const settings = await storage.getSystemSettings().catch(() => undefined);
+    const maxFailedLoginAttempts = Number.isFinite(Number(settings?.maxFailedLoginAttempts))
+      ? Math.max(1, Number(settings?.maxFailedLoginAttempts))
+      : DEFAULT_MAX_LOGIN_ATTEMPTS;
+    const lockoutDurationMinutes = Number.isFinite(Number(settings?.lockoutDuration))
+      ? Math.max(1, Number(settings?.lockoutDuration))
+      : DEFAULT_LOCKOUT_DURATION_MINUTES;
+    const value: LoginSecurityPolicy = {
+      maxFailedLoginAttempts,
+      enableLockAccount: settings?.enableLockAccount ?? true,
+      lockoutDurationMinutes,
+    };
+    cachedLoginSecurityPolicy = { value, expiresAt: now + SETTINGS_CACHE_TTL_MS };
+    return value;
+  }
+
   /**
    * Login user with username/email and password
    */
   async login(identifier: string, password: string, clientIp: string, userAgent?: string) {
     // Validate input
     loginSchema.parse({ identifier, password });
+    const policy = await this.getLoginSecurityPolicy();
 
     const attemptKey = `${clientIp}:${identifier || 'no-identifier'}`;
     const now = Date.now();
@@ -67,8 +98,8 @@ export class AuthService {
 
     // Check rate limit
     const attempts = loginAttempts.get(attemptKey) || { count: 0, lastAttempt: 0 };
-    if (attempts.count >= MAX_LOGIN_ATTEMPTS && (now - attempts.lastAttempt) < RATE_LIMIT_WINDOW) {
-      await this.handleRateLimitViolation(identifier, clientIp, now);
+    if (attempts.count >= policy.maxFailedLoginAttempts && (now - attempts.lastAttempt) < RATE_LIMIT_WINDOW) {
+      await this.handleRateLimitViolation(identifier, clientIp, now, policy);
     }
 
     // Find user
@@ -112,7 +143,7 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
     if (!isPasswordValid) {
       this.incrementLoginAttempts(attemptKey, now);
-      await this.handleFailedAccountLoginAttempt(user, roleName, clientIp, userAgent);
+      await this.handleFailedAccountLoginAttempt(user, roleName, clientIp, userAgent, policy);
       throw {
         statusCode: 401,
         message: 'Invalid Credentials',
@@ -241,8 +272,12 @@ export class AuthService {
     }
 
     // Generate reset token
+    const settings = await storage.getSystemSettings().catch(() => undefined);
+    const resetExpiryMinutes = Number.isFinite(Number(settings?.passwordResetExpiry))
+      ? Math.max(1, Number(settings?.passwordResetExpiry))
+      : 30;
     const resetToken = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+    const expiresAt = new Date(Date.now() + resetExpiryMinutes * 60 * 1000);
 
     // Save token
     await storage.createPasswordResetToken(user.id, resetToken, expiresAt, ipAddress);
@@ -393,12 +428,15 @@ export class AuthService {
     return nextCount;
   }
 
-  private async handleFailedAccountLoginAttempt(user: any, roleName: string | undefined, clientIp: string, userAgent?: string) {
+  private async handleFailedAccountLoginAttempt(user: any, roleName: string | undefined, clientIp: string, userAgent?: string, policy?: LoginSecurityPolicy) {
     const now = Date.now();
+    const effectivePolicy = policy ?? await this.getLoginSecurityPolicy();
     const failedCount = this.incrementAccountLoginAttempts(user.id, now);
-    if (failedCount < MAX_LOGIN_ATTEMPTS) return;
+    if (failedCount < effectivePolicy.maxFailedLoginAttempts) return;
+    if (!effectivePolicy.enableLockAccount) return;
 
-    const lockUntil = new Date(now + ACCOUNT_LOCK_DURATION_MS);
+    const lockDurationMs = effectivePolicy.lockoutDurationMinutes * 60 * 1000;
+    const lockUntil = new Date(now + lockDurationMs);
     await storage.lockAccount(user.id, lockUntil);
     failedLoginAttemptsByUser.delete(user.id);
 
@@ -412,30 +450,33 @@ export class AuthService {
         reason: 'Too many failed login attempts',
         failedAttempts: failedCount,
         lockUntil,
-        roleName
+        roleName,
+        lockoutDurationMinutes: effectivePolicy.lockoutDurationMinutes
       }),
       reason: `Account locked after ${failedCount} failed login attempts`,
       ipAddress: clientIp,
       userAgent: userAgent || null,
     });
 
-    const remainingMinutes = Math.ceil(ACCOUNT_LOCK_DURATION_MS / 60000);
+    const remainingMinutes = Math.ceil(lockDurationMs / 60000);
     throw {
       statusCode: 423,
       message: 'Account Temporarily Locked',
       description: `Too many failed login attempts. Your account has been temporarily locked for security. Please try again in ${remainingMinutes} minutes or use 'Forgot Password'.`,
       statusType: 'account_locked',
-      retryAfterSeconds: Math.ceil(ACCOUNT_LOCK_DURATION_MS / 1000),
+      retryAfterSeconds: Math.ceil(lockDurationMs / 1000),
       lockedUntil: lockUntil.toISOString()
     };
   }
 
-  private async handleRateLimitViolation(identifier: string, clientIp: string, now: number) {
+  private async handleRateLimitViolation(identifier: string, clientIp: string, now: number, policy?: LoginSecurityPolicy) {
+    const effectivePolicy = policy ?? await this.getLoginSecurityPolicy();
+    const retryMinutes = effectivePolicy.lockoutDurationMinutes;
     if (!identifier) {
       throw {
         statusCode: 429,
         message: 'Account Temporarily Locked',
-        description: 'Too many failed login attempts. Please wait 15 minutes before trying again.',
+        description: `Too many failed login attempts. Please wait ${retryMinutes} minute${retryMinutes === 1 ? '' : 's'} before trying again.`,
         statusType: 'rate_limited'
       };
     }
@@ -454,7 +495,7 @@ export class AuthService {
     throw {
       statusCode: 429,
       message: 'Account Temporarily Locked',
-      description: 'Too many failed login attempts. Your account has been temporarily locked for security reasons. Please wait 15 minutes before trying again, or use \'Forgot Password\' to reset.',
+      description: `Too many failed login attempts. Please wait ${retryMinutes} minute${retryMinutes === 1 ? '' : 's'} before trying again, or use 'Forgot Password' to reset.`,
       statusType: 'rate_limited'
     };
   }
