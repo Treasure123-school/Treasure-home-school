@@ -6,6 +6,7 @@ import { db, storage } from '../storage';
 import { students, users } from '@shared/schema.pg';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import session from 'express-session';
+import { getStudentsForTeacherExam } from '../modules/exams/exam-visibility.service';
 
 export async function registerExamsAnalyticsRoutes(app: Express) {
   // ==================== EXAM ANALYTICS ENDPOINT ====================
@@ -73,6 +74,14 @@ export async function registerExamsAnalyticsRoutes(app: Express) {
       });
       const validResults = results.filter(Boolean) as any[];
 
+      // Fetch sessions once: used for question analysis and pending-student detection.
+      let examSessions: any[] = [];
+      try {
+        examSessions = await storage.getExamSessionsByExam(examId);
+      } catch (sessionsErr: any) {
+        console.warn('[ANALYTICS] Exam sessions fetch failed:', sessionsErr?.message);
+      }
+
       // Overview metrics
       const total = validResults.length;
       const scores = validResults.map(r => r.scorePercent);
@@ -99,8 +108,7 @@ export async function registerExamsAnalyticsRoutes(app: Express) {
       let questionAnalysis: any[] = [];
       try {
         const questions = await storage.getExamQuestions(examId);
-        const sessions = await storage.getExamSessionsByExam(examId);
-        const completedSessionIds = sessions.filter((s: any) => s.status === 'submitted' || s.status === 'graded' || s.isCompleted).map((s: any) => s.id);
+        const completedSessionIds = examSessions.filter((s: any) => s.status === 'submitted' || s.status === 'graded' || s.status === 'auto_timeout' || s.isCompleted).map((s: any) => s.id);
         if (completedSessionIds.length > 0 && questions.length > 0) {
           // For each question, count answers from completed sessions
           const answerRows = await db.select({
@@ -226,7 +234,107 @@ export async function registerExamsAnalyticsRoutes(app: Express) {
         { grade: 'F', label: '<40%', count: validResults.filter(r => r.scorePercent < 40).length },
       ];
 
-      const notAttempted = Math.max(0, totalClassStudents - total);
+      // Build per-student completion/pending status for the "not taken" list.
+      const attemptedStudentIds = new Set(validResults.map((r: any) => String(r.studentId)));
+      const sessionsByStudent = new Map<string, any[]>();
+      for (const session of examSessions) {
+        const sid = String(session.studentId);
+        const list = sessionsByStudent.get(sid) || [];
+        list.push(session);
+        sessionsByStudent.set(sid, list);
+      }
+
+      const isSubmittedLike = (s: any) => {
+        const status = String(s?.status || '').toLowerCase();
+        return s?.isCompleted === true || ['submitted', 'graded', 'auto_timeout', 'expired'].includes(status);
+      };
+      const isInProgressLike = (s: any) => {
+        const status = String(s?.status || '').toLowerCase();
+        return !isSubmittedLike(s) && ['in_progress', 'locked'].includes(status);
+      };
+
+      const notTakenStudents: any[] = [];
+      try {
+        if (exam.classId) {
+          let eligibleStudents: any[] = [];
+          if (exam.subjectId) {
+            eligibleStudents = await getStudentsForTeacherExam(req.user!.id, exam.classId, exam.subjectId);
+          } else {
+            eligibleStudents = await storage.getStudentsByClass(exam.classId);
+          }
+
+          const eligibleIds = Array.from(new Set(eligibleStudents.map((s: any) => String(s.id)).filter(Boolean)));
+          if (eligibleIds.length > 0) {
+            const studentRows = await db.select({
+              id: schema.students.id,
+              admissionNumber: schema.students.admissionNumber,
+              firstName: schema.users.firstName,
+              lastName: schema.users.lastName,
+              username: schema.users.username,
+              isActive: schema.users.isActive,
+              status: schema.users.status,
+            })
+              .from(schema.students)
+              .leftJoin(schema.users, eq(schema.students.id, schema.users.id))
+              .where(and(
+                eq(schema.students.classId, exam.classId),
+                sql`${schema.students.id} = ANY(ARRAY[${sql.join(eligibleIds.map((id) => sql`${id}`), sql`, `)}]::text[])`
+              ));
+
+            const nameMap = new Map<string, any>(studentRows.map((s: any) => [String(s.id), s]));
+            const activeEligibleIds = eligibleIds.filter((sid) => {
+              const row = nameMap.get(sid);
+              const status = String(row?.status || 'active').toLowerCase();
+              return row?.isActive === true && status !== 'graduated' && status !== 'withdrawn';
+            });
+
+            totalClassStudents = activeEligibleIds.length;
+
+            for (const sid of activeEligibleIds) {
+              if (attemptedStudentIds.has(sid)) continue;
+
+              const sessions = (sessionsByStudent.get(sid) || []).sort((a: any, b: any) => {
+                const at = new Date(a.startedAt || a.createdAt || 0).getTime();
+                const bt = new Date(b.startedAt || b.createdAt || 0).getTime();
+                return bt - at;
+              });
+              const hasSubmittedSession = sessions.some(isSubmittedLike);
+              if (hasSubmittedSession) continue; // has a submission session but no result row; treat as attempted edge-case
+
+              const latest = sessions[0];
+              const latestStatus = latest ? String(latest.status || (latest.isCompleted ? 'submitted' : 'in_progress')).toLowerCase() : null;
+              const pendingStatus = latest && isInProgressLike(latest) ? 'in_progress' : 'not_started';
+
+              const info = nameMap.get(sid) as any;
+              const studentName = info?.firstName || info?.lastName
+                ? `${info?.firstName || ''} ${info?.lastName || ''}`.trim()
+                : (info?.username || 'Unknown');
+
+              notTakenStudents.push({
+                studentId: sid,
+                studentName,
+                admissionNumber: info?.admissionNumber ?? null,
+                status: pendingStatus,
+                sessionStatus: latestStatus,
+                startedAt: latest?.startedAt ?? latest?.createdAt ?? null,
+              });
+            }
+
+            notTakenStudents.sort((a, b) => {
+              if (a.status !== b.status) return a.status === 'in_progress' ? -1 : 1;
+              return String(a.studentName).localeCompare(String(b.studentName));
+            });
+          } else {
+            totalClassStudents = 0;
+          }
+        }
+      } catch (notTakenErr: any) {
+        console.warn('[ANALYTICS] Not-taken students computation failed:', notTakenErr?.message);
+      }
+
+      const usedNotTakenList = !!exam.classId;
+      const notAttemptedCount = usedNotTakenList ? notTakenStudents.length : Math.max(0, totalClassStudents - total);
+      const attemptedCount = usedNotTakenList ? Math.max(0, totalClassStudents - notAttemptedCount) : total;
 
       return res.json({
         exam: {
@@ -250,10 +358,11 @@ export async function registerExamsAnalyticsRoutes(app: Express) {
           totalQuestions,
         },
         overview: { totalStudents: total, avgPercent, highestPercent, lowestPercent, passRate, passCount, failCount: total - passCount },
-        participation: { totalClassStudents, attempted: total, notAttempted, participationRate: totalClassStudents > 0 ? Math.round((total / totalClassStudents) * 100) : 0 },
+        participation: { totalClassStudents, attempted: attemptedCount, notAttempted: notAttemptedCount, participationRate: totalClassStudents > 0 ? Math.round((attemptedCount / totalClassStudents) * 100) : 0 },
         gradeDistribution,
         scoreDistribution,
         studentPerformance: validResults,
+        notTakenStudents,
         questionAnalysis,
         topPerformers,
         lowPerformers,

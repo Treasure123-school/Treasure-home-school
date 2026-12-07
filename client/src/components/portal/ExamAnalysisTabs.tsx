@@ -52,6 +52,15 @@ export interface ExamMeta {
   totalQuestions: number;
 }
 
+export interface NotTakenStudent {
+  studentId: string;
+  studentName: string;
+  admissionNumber: string | null;
+  status: 'not_started' | 'in_progress';
+  sessionStatus: string | null;
+  startedAt: string | null;
+}
+
 export interface AnalyticsData {
   exam: ExamMeta;
   overview: {
@@ -84,6 +93,7 @@ export interface AnalyticsData {
     timeTaken: number | null;
     submitted_at: string | null;
   }>;
+  notTakenStudents: NotTakenStudent[];
   questionAnalysis: Array<{
     questionId: number;
     questionText: string;
@@ -891,6 +901,23 @@ function QuestionsTab({ analytics }: { analytics: AnalyticsData }) {
 
 function ParticipationTab({ analytics }: { analytics: AnalyticsData }) {
   const { participation, overview } = analytics;
+  const [search, setSearch] = useState('');
+  const [pendingFilter, setPendingFilter] = useState<'all' | 'not_started' | 'in_progress'>('all');
+
+  const notTaken = analytics.notTakenStudents ?? [];
+  const inProgressCount = notTaken.filter((s) => s.status === 'in_progress').length;
+  const notStartedCount = notTaken.filter((s) => s.status === 'not_started').length;
+
+  const filteredNotTaken = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return notTaken.filter((s) => {
+      const matchesSearch = !q
+        || s.studentName.toLowerCase().includes(q)
+        || String(s.admissionNumber || '').toLowerCase().includes(q);
+      const matchesStatus = pendingFilter === 'all' || s.status === pendingFilter;
+      return matchesSearch && matchesStatus;
+    });
+  }, [notTaken, search, pendingFilter]);
 
   const participationData = [
     { name: 'Attempted', value: participation.attempted, color: '#3b82f6' },
@@ -902,7 +929,7 @@ function ParticipationTab({ analytics }: { analytics: AnalyticsData }) {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={Users} label="Total in Class" value={participation.totalClassStudents} testId="class-total" />
         <StatCard icon={CheckCircle2} label="Attempted" value={participation.attempted} color="text-primary" testId="attempted" />
-        <StatCard icon={XCircle} label="Not Attempted" value={participation.notAttempted} color="text-red-500" testId="not-attempted" />
+        <StatCard icon={XCircle} label="Not Attempted" value={participation.notAttempted} sub={`${notStartedCount} not started · ${inProgressCount} in progress`} color="text-red-500" testId="not-attempted" />
         <StatCard icon={Activity} label="Participation Rate" value={`${participation.participationRate}%`} color="text-emerald-600" testId="participation-rate" />
       </div>
 
@@ -960,6 +987,85 @@ function ParticipationTab({ analytics }: { analytics: AnalyticsData }) {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <Users className="h-4 w-4" /> Students Yet to Take Exam
+              <Badge variant="secondary">{filteredNotTaken.length}</Badge>
+            </CardTitle>
+            <div className="flex flex-wrap gap-2 items-center">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <Input
+                  placeholder="Search students…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-8 h-8 text-sm w-48"
+                  data-testid="input-not-taken-search"
+                />
+              </div>
+              <Select value={pendingFilter} onValueChange={(v) => setPendingFilter(v as any)}>
+                <SelectTrigger className="h-8 w-40 text-sm" data-testid="select-not-taken-status">
+                  <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  <SelectItem value="not_started">Not started</SelectItem>
+                  <SelectItem value="in_progress">In progress</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {notTaken.length === 0 ? (
+            <div className="py-10">
+              <EmptyState message="All eligible students have taken this exam." />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/40">
+                    <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Student</th>
+                    <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Admission No.</th>
+                    <th className="text-center px-4 py-2.5 font-medium text-muted-foreground">Status</th>
+                    <th className="text-center px-4 py-2.5 font-medium text-muted-foreground hidden sm:table-cell">Session</th>
+                    <th className="text-center px-4 py-2.5 font-medium text-muted-foreground hidden md:table-cell">Started</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredNotTaken.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center text-muted-foreground py-10 text-sm">
+                        No students match your filters.
+                      </td>
+                    </tr>
+                  ) : filteredNotTaken.map((s, i) => (
+                    <tr key={s.studentId} className="border-b last:border-0" data-testid={`row-not-taken-${i}`}>
+                      <td className="px-4 py-2.5 font-medium">{s.studentName}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">{s.admissionNumber ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-center">
+                        <Badge variant={s.status === 'in_progress' ? 'secondary' : 'outline'} className={s.status === 'in_progress' ? 'bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-100' : ''}>
+                          {s.status === 'in_progress' ? 'In progress' : 'Not started'}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-muted-foreground hidden sm:table-cell">
+                        {s.sessionStatus ? s.sessionStatus.replace(/_/g, ' ') : '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-muted-foreground text-xs hidden md:table-cell">
+                        {s.startedAt ? format(new Date(s.startedAt), 'MMM dd, HH:mm') : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -1020,6 +1126,7 @@ export function normalizeExamAnalytics(raw: any): AnalyticsData {
     gradeDistribution: Array.isArray(raw?.gradeDistribution) ? raw.gradeDistribution : [],
     scoreDistribution: Array.isArray(raw?.scoreDistribution) ? raw.scoreDistribution : [],
     studentPerformance: Array.isArray(raw?.studentPerformance) ? raw.studentPerformance : [],
+    notTakenStudents: Array.isArray(raw?.notTakenStudents) ? raw.notTakenStudents : [],
     questionAnalysis: Array.isArray(raw?.questionAnalysis) ? raw.questionAnalysis : [],
     topPerformers: Array.isArray(raw?.topPerformers) ? raw.topPerformers : [],
     lowPerformers: Array.isArray(raw?.lowPerformers) ? raw.lowPerformers : [],
