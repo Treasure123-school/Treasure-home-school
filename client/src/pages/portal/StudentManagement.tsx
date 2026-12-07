@@ -47,6 +47,7 @@ export default function StudentManagement() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [completionFilter, setCompletionFilter] = useState<'all' | 'complete' | 'incomplete'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadedStudents, setUploadedStudents] = useState<any[]>([]);
@@ -588,6 +589,8 @@ export default function StudentManagement() {
       student.admissionNumber?.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesClass = selectedClass === 'all' || student.classId?.toString() === selectedClass;
+    const isSuspended = student.user?.status === 'suspended' || student.user?.isActive === false;
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'suspended' ? isSuspended : !isSuspended);
 
     if (completionFilter !== 'all') {
       const completion = computeProfileCompletion({
@@ -600,7 +603,7 @@ export default function StudentManagement() {
       if (completionFilter === 'incomplete' && completion.isComplete) return false;
     }
 
-    return matchesSearch && matchesClass;
+    return matchesSearch && matchesClass && matchesStatus;
   });
 
   return (
@@ -1478,6 +1481,19 @@ export default function StudentManagement() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="w-full sm:w-44">
+              <Label className="text-sm">Account Status</Label>
+              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | 'active' | 'suspended')}>
+                <SelectTrigger className="w-full mt-1.5" data-testid="select-student-status-filter">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Accounts</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="suspended">Suspended</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -1569,6 +1585,9 @@ export default function StudentManagement() {
                           <p className="text-xs text-muted-foreground truncate mt-0.5">
                             {student.user?.email}
                           </p>
+                          {(student.user?.status === 'suspended' || student.user?.isActive === false) && (
+                            <Badge variant="outline" className="mt-1 text-[10px] px-1.5 py-0 border-red-200 text-red-600 dark:border-red-800 dark:text-red-400">Suspended</Badge>
+                          )}
                         </div>
                       </div>
                       <DropdownMenu>
@@ -1599,9 +1618,9 @@ export default function StudentManagement() {
                             className={student.user?.isActive ? 'text-orange-600 focus:text-orange-600' : 'text-green-600 focus:text-green-600'}
                           >
                             {student.user?.isActive ? (
-                              <><ShieldOff className="h-4 w-4 mr-2" />Block Account</>
+                              <><ShieldOff className="h-4 w-4 mr-2" />Suspend Account</>
                             ) : (
-                              <><Shield className="h-4 w-4 mr-2" />Unblock Account</>
+                              <><Shield className="h-4 w-4 mr-2" />Unsuspend Account</>
                             )}
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
@@ -1737,7 +1756,7 @@ export default function StudentManagement() {
                             onClick={() => setStudentToBlock(student)}
                             className={student.user?.isActive ? 'text-orange-600 focus:text-orange-600' : 'text-green-600 focus:text-green-600'}
                           >
-                            {student.user?.isActive ? <><ShieldOff className="h-4 w-4 mr-2" />Block</> : <><Shield className="h-4 w-4 mr-2" />Unblock</>}
+                            {student.user?.isActive ? <><ShieldOff className="h-4 w-4 mr-2" />Suspend</> : <><Shield className="h-4 w-4 mr-2" />Unsuspend</>}
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={() => handleDeleteStudent(student.id)} className="text-red-600 focus:text-red-600">
@@ -1757,12 +1776,12 @@ export default function StudentManagement() {
       <ConfirmDialog
         open={!!studentToBlock}
         onOpenChange={(open) => { if (!open) setStudentToBlock(null); }}
-        title={studentToBlock?.user?.isActive ? 'Block Student Account' : 'Unblock Student Account'}
+        title={studentToBlock?.user?.isActive ? 'Suspend Student Account' : 'Unsuspend Student Account'}
         description={studentToBlock?.user?.isActive ? 
-          `Are you sure you want to block ${studentToBlock?.user?.firstName} ${studentToBlock?.user?.lastName}? They will be immediately logged out and unable to sign in until their account is unblocked.` : 
-          `Are you sure you want to unblock ${studentToBlock?.user?.firstName} ${studentToBlock?.user?.lastName}? Their account will be restored and they will be able to sign in again.`
+          `Suspend ${studentToBlock?.user?.firstName} ${studentToBlock?.user?.lastName}? They will be logged out and cannot sign in until unsuspended.` : 
+          `Unsuspend ${studentToBlock?.user?.firstName} ${studentToBlock?.user?.lastName}? They will be able to sign in again.`
         }
-        confirmLabel={studentToBlock?.user?.isActive ? 'Yes, Block Account' : 'Yes, Unblock Account'}
+        confirmLabel={studentToBlock?.user?.isActive ? 'Yes, Suspend' : 'Yes, Unsuspend'}
         onConfirm={() => {
           if (studentToBlock) {
             handleBlockToggle(studentToBlock);

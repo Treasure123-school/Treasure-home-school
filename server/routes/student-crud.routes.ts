@@ -22,8 +22,9 @@ export function registerStudentCrudRoutes(app: Express) {
   // Get all students with enriched user data
   app.get('/api/students', authenticateUser, async (req, res) => {
     try {
+      const isAdmin = req.user?.roleId === ROLES.ADMIN || req.user?.roleId === ROLES.SUPER_ADMIN;
       // Fetch all students from database
-      const allStudents = await storage.getAllStudents(false); // false = only active students
+      const allStudents = await storage.getAllStudents(isAdmin);
 
       // Enrich with user data
       const enrichedStudents = await Promise.all(

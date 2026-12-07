@@ -223,6 +223,7 @@ export default function ParentManagement() {
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [completionFilter, setCompletionFilter] = useState<'all' | 'complete' | 'incomplete'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [credentialsModal, setCredentialsModal] = useState<{ parent: any; credentials: Credentials } | null>(null);
   const [detailParent, setDetailParent] = useState<Parent | null>(null);
@@ -368,8 +369,13 @@ export default function ParentManagement() {
         return completionFilter === 'complete' ? completion.isComplete : !completion.isComplete;
       });
     }
+    if (statusFilter !== 'all') {
+      list = list.filter(p => statusFilter === 'suspended'
+        ? (p.status === 'suspended' || p.isActive === false)
+        : (p.status !== 'suspended' && p.isActive !== false));
+    }
     return list;
-  }, [parents, search, classFilter, completionFilter]);
+  }, [parents, search, classFilter, completionFilter, statusFilter]);
 
   const handleCreate = () => {
     if (!form.firstName.trim() || !form.lastName.trim()) {
@@ -445,6 +451,16 @@ export default function ParentManagement() {
             <SelectItem value="incomplete">Incomplete (&lt;100%)</SelectItem>
           </SelectContent>
         </Select>
+        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | 'active' | 'suspended')}>
+          <SelectTrigger className="w-auto sm:w-44 rounded-xl text-sm border-gray-200 dark:border-gray-700" data-testid="select-parent-status-filter">
+            <SelectValue placeholder="Account status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Accounts</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="suspended">Suspended</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Parent List */}
@@ -498,10 +514,10 @@ export default function ParentManagement() {
                       className={`text-[10px] px-1.5 py-0 flex-shrink-0 ${
                         parent.isActive && parent.status !== 'suspended'
                           ? 'border-emerald-300 text-emerald-700 dark:text-emerald-400'
-                          : 'border-gray-300 text-gray-500'
+                          : 'border-red-300 text-red-600 dark:text-red-400'
                       }`}
                     >
-                      {parent.isActive && parent.status !== 'suspended' ? 'Active' : 'Inactive'}
+                      {parent.isActive && parent.status !== 'suspended' ? 'Active' : 'Suspended'}
                     </Badge>
                   </div>
                   <p className="text-xs text-gray-400 font-mono mt-0.5">{parent.username}</p>
@@ -614,8 +630,8 @@ export default function ParentManagement() {
                       className={parent.isActive && parent.status !== 'suspended' ? 'text-amber-600 focus:text-amber-700' : 'text-emerald-600 focus:text-emerald-700'}
                     >
                       {parent.isActive && parent.status !== 'suspended'
-                        ? <><UserX className="h-3.5 w-3.5 mr-2" /> Disable</>
-                        : <><UserCheck className="h-3.5 w-3.5 mr-2" /> Enable</>
+                        ? <><UserX className="h-3.5 w-3.5 mr-2" /> Suspend</>
+                        : <><UserCheck className="h-3.5 w-3.5 mr-2" /> Unsuspend</>
                       }
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />

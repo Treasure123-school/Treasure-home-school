@@ -54,6 +54,7 @@ export default function TeachersManagement() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
   const [completionFilter, setCompletionFilter] = useState<'all' | 'complete' | 'incomplete'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [editingTeacher, setEditingTeacher] = useState<any>(null);
   const [teacherToDelete, setTeacherToDelete] = useState<any>(null);
   const [teacherToBlock, setTeacherToBlock] = useState<any>(null);
@@ -743,6 +744,8 @@ export default function TeachersManagement() {
     
     const matchesDepartment = selectedDepartment === 'all' || 
       (teacher.department && teacher.department === selectedDepartment);
+    const isSuspended = !teacher.isActive;
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'suspended' ? isSuspended : !isSuspended);
     
     if (completionFilter !== 'all') {
       const completion = computeProfileCompletion({
@@ -755,7 +758,7 @@ export default function TeachersManagement() {
       if (completionFilter === 'incomplete' && completion.isComplete) return false;
     }
 
-    return matchesSearch && matchesDepartment;
+    return matchesSearch && matchesDepartment && matchesStatus;
   });
 
   // Get unique departments for filter
@@ -1227,7 +1230,7 @@ export default function TeachersManagement() {
               <Ban className="w-5 h-5 text-red-600 dark:text-red-400" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Blocked</p>
+              <p className="text-xs text-muted-foreground">Suspended</p>
               <p className="text-2xl font-bold text-red-600 dark:text-red-400" data-testid="stat-blocked-teachers">{blockedTeachers}</p>
             </div>
           </CardContent>
@@ -1269,6 +1272,16 @@ export default function TeachersManagement() {
                 <SelectItem value="all">All Profiles</SelectItem>
                 <SelectItem value="complete">Complete (100%)</SelectItem>
                 <SelectItem value="incomplete">Incomplete (&lt;100%)</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | 'active' | 'suspended')}>
+              <SelectTrigger className="w-full sm:w-44" data-testid="select-teacher-status-filter">
+                <SelectValue placeholder="Account Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Accounts</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="suspended">Suspended</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1387,12 +1400,12 @@ export default function TeachersManagement() {
 
                   {/* Status + Department row */}
                   <div className="flex items-center gap-2 mb-3 flex-wrap">
-                    <Badge
-                      variant={teacher.isActive ? "default" : "secondary"}
-                      className={`text-xs ${teacher.isActive ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800' : ''}`}
-                    >
-                      {teacher.isActive ? '● Active' : '○ Inactive'}
-                    </Badge>
+                      <Badge
+                        variant={teacher.isActive ? "default" : "secondary"}
+                        className={`text-xs ${teacher.isActive ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800' : 'bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400 border-red-200 dark:border-red-800'}`}
+                      >
+                        {teacher.isActive ? '● Active' : '● Suspended'}
+                      </Badge>
                     {teacher.department && (
                       <Badge variant="outline" className="text-xs capitalize">
                         <GraduationCap className="w-3 h-3 mr-1" />
@@ -1492,7 +1505,7 @@ export default function TeachersManagement() {
                           onClick={() => setTeacherToBlock(teacher)}
                           className={teacher.isActive ? 'text-orange-600 focus:text-orange-600' : 'text-green-600 focus:text-green-600'}
                         >
-                          {teacher.isActive ? <><Ban className="w-4 h-4 mr-2" />Block</> : <><ShieldCheck className="w-4 h-4 mr-2" />Unblock</>}
+                          {teacher.isActive ? <><Ban className="w-4 h-4 mr-2" />Suspend</> : <><ShieldCheck className="w-4 h-4 mr-2" />Unsuspend</>}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => setTeacherToDelete(teacher)} className="text-red-600 focus:text-red-600">
@@ -1508,28 +1521,18 @@ export default function TeachersManagement() {
         )}
       </div>
 
-      {/* Block/Unblock Confirmation Dialog */}
+      {/* Suspend/Unsuspend Confirmation Dialog */}
       <AlertDialog open={!!teacherToBlock} onOpenChange={(open) => { if (!open) setTeacherToBlock(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {teacherToBlock?.isActive ? 'Block Teacher Account' : 'Unblock Teacher Account'}
+              {teacherToBlock?.isActive ? 'Suspend Teacher Account' : 'Unsuspend Teacher Account'}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {teacherToBlock?.isActive ? (
-                <>
-                  Are you sure you want to <strong>block</strong>{' '}
-                  <strong>{teacherToBlock?.firstName} {teacherToBlock?.lastName}</strong>?
-                  <br /><br />
-                  They will be immediately logged out and unable to sign in until unblocked.
-                </>
+                <>Suspend <strong>{teacherToBlock?.firstName} {teacherToBlock?.lastName}</strong>? They will be logged out and cannot sign in until unsuspended.</>
               ) : (
-                <>
-                  Are you sure you want to <strong>unblock</strong>{' '}
-                  <strong>{teacherToBlock?.firstName} {teacherToBlock?.lastName}</strong>?
-                  <br /><br />
-                  Their account will be restored and they will be able to sign in again.
-                </>
+                <>Unsuspend <strong>{teacherToBlock?.firstName} {teacherToBlock?.lastName}</strong>? They will be able to sign in again.</>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1543,7 +1546,7 @@ export default function TeachersManagement() {
               }}
               className={teacherToBlock?.isActive ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'}
             >
-              {teacherToBlock?.isActive ? 'Yes, Block Account' : 'Yes, Unblock Account'}
+              {teacherToBlock?.isActive ? 'Yes, Suspend' : 'Yes, Unsuspend'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -167,6 +167,7 @@ export async function registerUserVerificationRoutes(app: Express) {
       const oldStatus = user.status;
 
       // Update the user status to suspended
+      await storage.setUserActive(id, false);
       const updatedUser = await storage.updateUserStatus(id, 'suspended', adminUser.id, reason || 'Account suspended by admin');
 
       // PERFORMANCE: Log audit event asynchronously (non-blocking for instant response)
