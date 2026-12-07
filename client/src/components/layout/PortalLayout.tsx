@@ -233,8 +233,8 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-students' : null),
             items: [
               { href: `/portal/${userRole}/students`, icon: Users, label: 'All Students' },
-              { href: `/portal/${userRole}/students/promotion`, icon: TrendingUp, label: 'Student Promotion & Rollover' },
-              { href: `/portal/${userRole}/student-subjects`, icon: BookOpen, label: 'Student Subject Assignments' },
+              { href: `/portal/${userRole}/students/promotion`, icon: TrendingUp, label: 'Promotion & Rollover' },
+              { href: `/portal/${userRole}/student-subjects`, icon: BookOpen, label: 'Subject Assignments' },
             ],
           },
           {
@@ -243,7 +243,7 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-staff' : null),
             items: [
               { href: `/portal/${userRole}/teachers`, icon: Users, label: 'Teachers' },
-              { href: `/portal/${userRole}/job-vacancies`, icon: Briefcase, label: 'Job Vacancies & Applications' },
+              { href: `/portal/${userRole}/job-vacancies`, icon: Briefcase, label: 'Job Vacancies' },
             ],
           },
           { name: 'Parents & Guardians', href: `/portal/${userRole}/parents`, icon: Users },
@@ -254,12 +254,12 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             items: [
               { href: `/portal/${userRole}/classes`, icon: BookOpen, label: 'Classes' },
               { href: `/portal/${userRole}/subjects`, icon: BookOpen, label: 'Subjects' },
-              { href: `/portal/${userRole}/subject-manager/unified-assignment`, icon: ClipboardList, label: 'Subject Setup (Unified Assignment)' },
+              { href: `/portal/${userRole}/subject-manager/unified-assignment`, icon: ClipboardList, label: 'Subject Setup' },
               { href: `/portal/${userRole}/academic-terms`, icon: Calendar, label: 'Academic Terms' },
-              { href: `/portal/${userRole}/syllabus-topics`, icon: Layers, label: 'Scheme of Work (Syllabus Topics)' },
-              { href: `/portal/${userRole}/academics/curriculum`, icon: BookMarked, label: 'Curriculum Template Library' },
+              { href: `/portal/${userRole}/syllabus-topics`, icon: Layers, label: 'Scheme of Work' },
+              { href: `/portal/${userRole}/academics/curriculum`, icon: BookMarked, label: 'Curriculum Library' },
               { href: `/portal/${userRole}/lesson-notes`, icon: ClipboardCheck, label: 'Lesson Notes Review' },
-              { href: `/portal/${userRole}/lesson-note-library`, icon: Library, label: 'Lesson Note Library' },
+              { href: `/portal/${userRole}/lesson-note-library`, icon: Library, label: 'Note Library' },
             ],
           },
           {
@@ -276,11 +276,11 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             isOpen: openMenuKey === 'admin-exams',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-exams' : null),
             items: [
-              { href: '/portal/admin/exams/manage', icon: PenTool, label: 'Exam & Assessment Management' },
-              { href: '/portal/admin/exams/overview', icon: BarChart3, label: 'Exam Overview & Analytics' },
+              { href: '/portal/admin/exams/manage', icon: PenTool, label: 'Assessment Management' },
+              { href: '/portal/admin/exams/overview', icon: BarChart3, label: 'Exam Overview' },
               { href: '/portal/admin/question-bank', icon: Database, label: 'Question Bank' },
-              { href: '/portal/admin/results/publishing', icon: FileText, label: 'Report Card Publishing' },
-              { href: '/portal/admin/comment-templates', icon: MessageSquare, label: 'Report Comment Templates' },
+              { href: '/portal/admin/results/publishing', icon: FileText, label: 'Report Publishing' },
+              { href: '/portal/admin/comment-templates', icon: MessageSquare, label: 'Comment Templates' },
             ],
           },
           {
@@ -310,9 +310,9 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             isOpen: openMenuKey === 'admin-content',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-content' : null),
             items: [
-              { href: `/portal/${userRole}/website`, icon: Globe, label: 'Website Overview' },
-              { href: `/portal/${userRole}/homepage-management`, icon: ImageIcon, label: 'Homepage Management' },
-              { href: `/portal/${userRole}/website/gallery`, icon: Images, label: 'Gallery Management' },
+              { href: `/portal/${userRole}/website`, icon: Globe, label: 'Overview' },
+              { href: `/portal/${userRole}/homepage-management`, icon: ImageIcon, label: 'Homepage' },
+              { href: `/portal/${userRole}/website/gallery`, icon: Images, label: 'Gallery' },
               { href: `/portal/${userRole}/website/news`, icon: Newspaper, label: 'News & Blog' },
               { href: `/portal/${userRole}/website/faq`, icon: HelpCircle, label: 'FAQ' },
               { href: `/portal/${userRole}/website/about`, icon: BookOpen, label: 'About Page' },
@@ -325,8 +325,8 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             isOpen: openMenuKey === 'admin-reports',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-reports' : null),
             items: [
-              { href: `/portal/${userRole}/reports`, icon: BarChart3, label: 'Academic Reports & Analytics' },
-              { href: `/portal/${userRole}/online-users`, icon: Users, label: 'Online Users & Live Activity' },
+              { href: `/portal/${userRole}/reports`, icon: BarChart3, label: 'Academic Reports' },
+              { href: `/portal/${userRole}/online-users`, icon: Users, label: 'Online Users' },
               { href: `/portal/${userRole}/audit-logs`, icon: ClipboardList, label: 'Audit Logs' },
             ],
           },
@@ -335,8 +335,8 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             isOpen: openMenuKey === 'admin-system',
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-system' : null),
             items: [
-              { href: `/portal/${userRole}/users`, icon: Users, label: 'All User Accounts' },
-              { href: `/portal/${userRole}/performance`, icon: Activity, label: 'System Performance Monitoring' },
+              { href: `/portal/${userRole}/users`, icon: Users, label: 'User Accounts' },
+              { href: `/portal/${userRole}/performance`, icon: Activity, label: 'Performance' },
               { href: `/portal/${userRole}/recovery-tools`, icon: RotateCcw, label: 'Recovery Tools' },
             ],
           },
