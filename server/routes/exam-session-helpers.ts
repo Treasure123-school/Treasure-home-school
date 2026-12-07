@@ -52,13 +52,22 @@ export async function cleanupExpiredExamSessions(): Promise<void> {
     for (const session of expiredSessions) {
       try {
 
+        const existingMetadata = typeof (session as any).metadata === 'string'
+          ? (() => { try { return JSON.parse((session as any).metadata); } catch { return {}; } })()
+          : ((session as any).metadata && typeof (session as any).metadata === 'object' ? (session as any).metadata : {});
+        const startedAt = (session as any).startedAt ? new Date((session as any).startedAt).getTime() : NaN;
+        const timeTakenSeconds = Number.isFinite(startedAt) && startedAt > 0 ? Math.max(0, Math.floor((now.getTime() - startedAt) / 1000)) : (existingMetadata as any).timeTakenSeconds;
         const claimed = await storage.claimExamSessionForSubmission(session.id, {
           submittedAt: now,
-          status: EXAM_SESSION_STATUS.SUBMITTED,
+          status: 'auto_timeout',
           metadata: JSON.stringify({
+            ...(existingMetadata as any),
             submissionReason: 'timeout',
+            submittedVia: 'auto',
             autoSubmittedByServer: true,
             expiryDetectedAt: 'background-sweep',
+            timeTakenSeconds,
+            serverTimestamp: now.toISOString(),
           }),
         });
 

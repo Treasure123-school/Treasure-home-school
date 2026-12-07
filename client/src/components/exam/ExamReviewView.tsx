@@ -60,8 +60,9 @@ function AnswerBox({
             : 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40'
       )}
     >
-      <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-        {label}
+      <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 leading-tight">
+        <span className="sm:hidden">{label === 'Correct answer' ? 'Correct' : label === 'Your answer' ? 'Your ans.' : label}</span>
+        <span className="hidden sm:inline">{label}</span>
       </p>
       <QuestionRichText
         as="div"
@@ -208,14 +209,14 @@ export function ExamReviewView({ examId }: { examId: number }) {
         profileImageUrl={user?.profileImageUrl}
       />
 
-      <div className="container mx-auto max-w-5xl px-3 pb-10 pt-4 sm:px-5 sm:pt-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={goBack}>
+      <div className="mx-auto max-w-5xl px-4 pb-10 pt-4 sm:px-6 sm:pt-6 lg:max-w-none lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-6 lg:items-start">
+        <div className="lg:col-span-2 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Button variant="outline" size="sm" onClick={goBack} className="shrink-0">
               <ArrowLeft className="mr-1.5 h-4 w-4" />
               Results
             </Button>
-            <Badge className="bg-primary/10 text-primary hover:bg-primary/10">
+            <Badge className="bg-primary/10 text-primary hover:bg-primary/10 shrink-0">
               <Eye className="mr-1 h-3 w-3" />
               Review mode
             </Badge>
@@ -226,27 +227,25 @@ export function ExamReviewView({ examId }: { examId: number }) {
           </Badge>
         </div>
 
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-6">
-          <div>
+        <div className="lg:min-w-0">
             {currentQuestion && (
-              <div className="rounded-xl border border-primary/25 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800 sm:p-6 md:p-8">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                      Question {currentIndex + 1} of {questions.length}
-                    </p>
-                    <h2 className="mt-1 text-[clamp(1rem,2.4vw,1.3rem)] font-semibold text-gray-900 dark:text-white">
-                      {currentDetail?.isCorrect === true
-                        ? 'Correct answer'
-                        : currentDetail?.isCorrect === false
-                          ? 'Incorrect answer'
-                          : 'Pending teacher review'}
-                    </h2>
+              <div className="bg-white dark:bg-gray-800 rounded-lg border border-primary/30 dark:border-gray-700 shadow-md p-5 sm:p-7 md:p-9 mb-6">
+                <div className="mb-5 sm:mb-7">
+                  <div className="flex items-center justify-between mb-4 sm:mb-5 gap-3">
+                    <h3 className="text-lg sm:text-xl md:text-2xl font-semibold text-gray-900 dark:text-white">
+                      Question {currentIndex + 1}
+                    </h3>
+                    <Badge variant="outline" className="text-xs sm:text-sm shrink-0">
+                      {currentDetail?.pointsAwarded ?? 0}/{currentDetail?.maxPoints ?? currentQuestion.points} pts
+                    </Badge>
                   </div>
-                  <Badge variant="outline" className="text-xs sm:text-sm">
-                    {currentDetail?.pointsAwarded ?? 0}/{currentDetail?.maxPoints ?? currentQuestion.points} pts
-                  </Badge>
-                </div>
+                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-3">
+                    {currentDetail?.isCorrect === true
+                      ? 'Correct answer'
+                      : currentDetail?.isCorrect === false
+                        ? 'Incorrect answer'
+                        : 'Pending teacher review'}
+                  </p>
 
                 {(currentQuestion as any).instructions && (
                   <p className="mb-3 whitespace-pre-wrap text-xs italic leading-relaxed text-gray-500 dark:text-gray-400 sm:text-sm">
@@ -256,7 +255,7 @@ export function ExamReviewView({ examId }: { examId: number }) {
 
                 <QuestionRichText
                   as="div"
-                  className="whitespace-pre-wrap text-[clamp(1rem,2.6vw,1.2rem)] leading-relaxed text-gray-800 dark:text-gray-200"
+                  className="text-base sm:text-lg md:text-xl text-gray-800 dark:text-gray-200 leading-relaxed whitespace-pre-wrap"
                   text={currentQuestion.questionText}
                 />
 
@@ -266,6 +265,7 @@ export function ExamReviewView({ examId }: { examId: number }) {
                     alt={`Question ${currentIndex + 1} image`}
                   />
                 )}
+                </div>
 
                 {isMultipleChoice ? (
                   <div className="mt-5 space-y-2.5 sm:space-y-3">
@@ -290,18 +290,18 @@ export function ExamReviewView({ examId }: { examId: number }) {
                         <div
                           key={option.id}
                           className={cn(
-                            'rounded-lg border p-3 transition-colors sm:p-4',
+                            'border rounded-lg p-4 sm:p-5 transition-colors',
                             correct
                               ? 'border-green-300 bg-green-50 dark:border-green-700 dark:bg-green-900/20'
                               : selected
                                 ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20'
-                                : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'
+                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'
                           )}
                         >
-                          <div className="flex items-start gap-3">
+                          <div className="flex items-start space-x-3">
                             <span
                               className={cn(
-                                'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold',
                                 correct
                                   ? 'bg-green-600 text-white'
                                   : selected
@@ -312,25 +312,23 @@ export function ExamReviewView({ examId }: { examId: number }) {
                               {String.fromCharCode(65 + index)}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <QuestionRichText
-                                as="div"
-                                className="text-[clamp(0.95rem,2.3vw,1.1rem)] leading-relaxed text-gray-700 dark:text-gray-300"
-                                text={option.optionText}
-                              />
+                              <div className="text-base sm:text-lg md:text-xl text-gray-700 dark:text-gray-300 leading-relaxed">
+                                <QuestionRichText as="span" text={option.optionText} />
+                              </div>
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 {selected && (
-                                  <Badge variant="outline" className="border-red-300 text-[10px] text-red-700 dark:text-red-300">
-                                    Your answer
+                                  <Badge variant="outline" className="border-red-300 text-[10px] sm:text-xs text-red-700 dark:text-red-300">
+                                    <span className="sm:hidden">Yours</span><span className="hidden sm:inline">Your answer</span>
                                   </Badge>
                                 )}
                                 {correct && (
-                                  <Badge className="bg-green-600 text-[10px] text-white hover:bg-green-600">
+                                  <Badge className="bg-green-600 text-[10px] sm:text-xs text-white hover:bg-green-600">
                                     <CheckCircle2 className="mr-1 h-3 w-3" />
-                                    Correct answer
+                                    <span className="sm:hidden">Correct</span><span className="hidden sm:inline">Correct answer</span>
                                   </Badge>
                                 )}
                                 {selected && !correct && (
-                                  <Badge variant="destructive" className="text-[10px]">
+                                  <Badge variant="destructive" className="text-[10px] sm:text-xs">
                                     <XCircle className="mr-1 h-3 w-3" />
                                     Incorrect
                                   </Badge>
@@ -370,31 +368,31 @@ export function ExamReviewView({ examId }: { examId: number }) {
               </div>
             )}
 
-            <div className="mt-4 flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-4 mt-2">
               <Button
                 variant="outline"
                 onClick={() => setCurrentIndex((index) => Math.max(0, index - 1))}
                 disabled={currentIndex === 0}
+                className="px-6 sm:px-8 py-3 sm:py-4 text-base sm:text-lg md:text-xl border-primary/40 hover:bg-primary/5 dark:border-primary/70 dark:hover:bg-primary/5"
               >
-                <ArrowLeft className="mr-1.5 h-4 w-4" />
-                Previous
+                ← Previous
               </Button>
               {currentIndex === questions.length - 1 ? (
-                <Button onClick={goBack}>
+                <Button onClick={goBack} className="px-6 sm:px-8 py-3 sm:py-4 text-base sm:text-lg md:text-xl">
                   Back to Results
                 </Button>
               ) : (
                 <Button
                   onClick={() => setCurrentIndex((index) => Math.min(questions.length - 1, index + 1))}
+                  className="px-6 sm:px-8 py-3 sm:py-4 text-base sm:text-lg md:text-xl"
                 >
-                  Next
-                  <ArrowRight className="ml-1.5 h-4 w-4" />
+                  Next →
                 </Button>
               )}
             </div>
-          </div>
+        </div>
 
-          <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800 sm:p-4 lg:sticky lg:top-24">
+        <div className="mt-6 lg:mt-0 lg:sticky lg:top-[72px] bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
               Questions
             </p>
@@ -439,7 +437,6 @@ export function ExamReviewView({ examId }: { examId: number }) {
             </div>
           </div>
         </div>
-      </div>
     </div>
   );
 }

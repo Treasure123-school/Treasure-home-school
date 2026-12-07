@@ -42,7 +42,6 @@ const TeacherExamResults = lazy(() => import('@/pages/portal/TeacherExamResults'
 const ExamManagement = lazy(() => import('@/pages/portal/ExamManagement'));
 const TeacherExamAnalytics = lazy(() => import('@/pages/portal/TeacherExamAnalytics'));
 const TeacherReportCards = lazy(() => import('@/pages/portal/TeacherReportCards'));
-const ExamReports = lazy(() => import('@/pages/portal/ExamReports'));
 
 const AdminDashboard = lazy(() => import('@/pages/portal/AdminDashboard'));
 const VacancyManagement = lazy(() => import('@/pages/portal/VacancyManagement'));
@@ -53,7 +52,6 @@ const TeachersManagement = lazy(() => import('@/pages/portal/TeachersManagement'
 const ClassesManagement = lazy(() => import('@/pages/portal/ClassesManagement'));
 const SubjectsManagement = lazy(() => import('@/pages/portal/SubjectsManagement'));
 const StudentSubjectAssignment = lazy(() => import('@/pages/portal/StudentSubjectAssignment'));
-const TeacherAssignmentManagement = lazy(() => import('@/pages/portal/TeacherAssignmentManagement'));
 const AnnouncementsManagement = lazy(() => import('@/pages/portal/AnnouncementsManagement'));
 const ReportsManagement = lazy(() => import('@/pages/portal/ReportsManagement'));
 const PerformanceMonitoring = lazy(() => import('@/pages/portal/PerformanceMonitoring'));
@@ -63,9 +61,7 @@ const AcademicTermsManagement = lazy(() => import('@/pages/portal/AcademicTerms'
 const SettingsManagement = lazy(() => import('@/pages/portal/SettingsManagement'));
 const AdminExamOverview = lazy(() => import('@/pages/portal/AdminExamOverview'));
 const AdminExamAnalysis = lazy(() => import('@/pages/portal/AdminExamAnalysis'));
-const ExamSessions = lazy(() => import('@/pages/portal/ExamSessions'));
 const UnifiedSubjectAssignment = lazy(() => import('@/pages/portal/SubjectSetup'));
-const AssignSubjectTeachers = lazy(() => import('@/pages/portal/AssignSubjectTeachers'));
 const AdminResultPublishing = lazy(() => import('@/pages/portal/AdminResultPublishing'));
 const AdminRecoveryTools = lazy(() => import('@/pages/portal/AdminRecoveryTools'));
 const AdminProfile = lazy(() => import('@/pages/portal/AdminProfile'));
@@ -218,7 +214,6 @@ function PortalShell({ role }: { role: 'student' | 'teacher' | 'admin' | 'parent
             <Route path="/portal/admin/classes" component={ClassesManagement} />
             <Route path="/portal/admin/subjects" component={SubjectsManagement} />
             <Route path="/portal/admin/student-subjects" component={StudentSubjectAssignment} />
-            <Route path="/portal/admin/teacher-assignments" component={TeacherAssignmentManagement} />
             <Route path="/portal/admin/announcements" component={AnnouncementsManagement} />
             <Route path="/portal/admin/reports" component={ReportsManagement} />
             <Route path="/portal/admin/performance" component={PerformanceMonitoring} />
@@ -232,13 +227,8 @@ function PortalShell({ role }: { role: 'student' | 'teacher' | 'admin' | 'parent
             <Route path="/portal/admin/exams/analysis/:examId" component={AdminExamAnalysis} />
             <Route path="/portal/admin/exams/manage" component={ExamManagement} />
             <Route path="/portal/admin/exams" component={ExamManagement} />
-            <Route path="/portal/admin/exam-sessions" component={ExamSessions} />
-            <Route path="/portal/admin/exam-reports" component={ExamReports} />
-            <Route path="/portal/exam-sessions" component={ExamSessions} />
-            <Route path="/portal/exam-reports" component={ExamReports} />
             <Route path="/portal/admin/subject-manager/subjects" component={SubjectsManagement} />
             <Route path="/portal/admin/subject-manager/unified-assignment" component={UnifiedSubjectAssignment} />
-            <Route path="/portal/admin/subject-manager/assign-teachers" component={AssignSubjectTeachers} />
             <Route path="/portal/admin/results/exams" component={PortalComingSoon} />
             <Route path="/portal/admin/results/ca" component={PortalComingSoon} />
             <Route path="/portal/admin/results/grades" component={PortalComingSoon} />

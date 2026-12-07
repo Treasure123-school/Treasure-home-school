@@ -247,11 +247,19 @@ export default function StudentExamResults() {
         icon: Timer 
       };
     }
-    return { 
-      label: 'Submitted Manually', 
-      color: 'text-green-600', 
-      bgColor: 'bg-green-100 dark:bg-green-900/30',
-      icon: CheckCircle 
+    if (reason === 'manual') {
+      return { 
+        label: 'Submitted Manually', 
+        color: 'text-green-600', 
+        bgColor: 'bg-green-100 dark:bg-green-900/30',
+        icon: CheckCircle 
+      };
+    }
+    return {
+      label: 'Submission Type Unavailable',
+      color: 'text-slate-600',
+      bgColor: 'bg-slate-100 dark:bg-slate-900/30',
+      icon: AlertCircle
     };
   };
 
@@ -274,22 +282,19 @@ export default function StudentExamResults() {
   // FALLBACK MODE: Show no results if we don't have latestResult AND API returned empty
   if ((error || allResults.length === 0) && (specificExamId || !latestResult)) {
     return (
-      <div className="space-y-6 p-4 md:p-6">
+      <div className="space-y-6">
         <Card className="text-center py-12">
           <CardContent>
             <FileText className="w-16 h-16 mx-auto text-gray-400 mb-4" />
             <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
               {specificExamId ? 'No Result Found for This Exam' : 'No Exam Results Found'}
             </h2>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
+            <p className="text-gray-600 dark:text-gray-400">
               {specificExamId 
                 ? 'You have not completed this specific exam yet, or no result was recorded.'
                 : "You haven't completed any exams yet."
               }
             </p>
-            <Button onClick={() => setLocation('/portal/student/exams')} data-testid="button-go-to-exams">
-              Go to Exams
-            </Button>
           </CardContent>
         </Card>
       </div>
@@ -307,7 +312,7 @@ export default function StudentExamResults() {
 
   if (isAwaitingTeacherRelease) {
     return (
-      <div className="space-y-6 p-4 md:p-6">
+      <div className="space-y-6">
         <Card className="text-center py-12" data-testid="card-pending-manual-grading">
           <CardContent className="space-y-5">
             <div className="w-16 h-16 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center mx-auto">
@@ -326,9 +331,6 @@ export default function StudentExamResults() {
                 Submitted on {new Date(result.submittedAt).toLocaleString()}
               </p>
             )}
-            <Button onClick={() => setLocation('/portal/student/exams')} data-testid="button-back-to-exams">
-              Back to Exams
-            </Button>
           </CardContent>
         </Card>
       </div>
@@ -339,6 +341,26 @@ export default function StudentExamResults() {
   const performance = getPerformanceLevel(percentage);
   const submissionInfo = getSubmissionTypeInfo(result.submissionReason, result.violationCount);
   const SubmissionIcon = submissionInfo.icon;
+  const formatTimeTaken = (seconds: number | null | undefined) => {
+    if (seconds === null || seconds === undefined || Number.isNaN(seconds) || seconds < 0) return 'N/A';
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    if (mins === 0) return `${secs}s`;
+    return `${mins}m ${secs}s`;
+  };
+  const timeTakenDisplay = (() => {
+    if (typeof result.timeTakenSeconds === 'number' && result.timeTakenSeconds > 0) return formatTimeTaken(result.timeTakenSeconds);
+    const timeTakenRaw = (result as any).time_taken;
+    if (typeof timeTakenRaw === 'number' && timeTakenRaw > 0) return formatTimeTaken(timeTakenRaw);
+    if (typeof timeTakenRaw === 'string' && timeTakenRaw.trim()) {
+      return timeTakenRaw
+        .replace(/\bminutes?\b/gi, 'min')
+        .replace(/\bseconds?\b/gi, 's')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    return 'N/A';
+  })();
 
   const radius = 85;
   const circumference = 2 * Math.PI * radius;
@@ -487,38 +509,38 @@ export default function StudentExamResults() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-between p-3 bg-orange-50 dark:bg-orange-900/20 rounded-lg">
-                <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between gap-3 p-3 bg-orange-50 dark:bg-orange-900/20 rounded-lg">
+                <div className="flex min-w-0 items-center gap-3">
                   <div className="w-10 h-10 bg-orange-100 dark:bg-orange-900/40 rounded-full flex items-center justify-center">
                     <Clock className="w-5 h-5 text-orange-600" />
                   </div>
-                  <span className="font-medium text-orange-700 dark:text-orange-300">Time Taken</span>
+                  <span className="truncate font-medium text-orange-700 dark:text-orange-300">Time Taken</span>
                 </div>
-                <span className="text-xl font-bold text-orange-600" data-testid="value-time-taken">
-                  {result.timeTakenFormatted || (result.time_taken ? (typeof result.time_taken === 'string' ? result.time_taken : `${Math.floor(result.time_taken / 60)}m ${result.time_taken % 60}s`) : 'N/A')}
+                <span className="shrink-0 text-right text-[clamp(0.95rem,3vw,1.25rem)] font-bold text-orange-600" data-testid="value-time-taken">
+                  {timeTakenDisplay}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
-                <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between gap-3 p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
+                <div className="flex min-w-0 items-center gap-3">
                   <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/40 rounded-full flex items-center justify-center">
                     <Calendar className="w-5 h-5 text-purple-600" />
                   </div>
-                  <span className="font-medium text-purple-700 dark:text-purple-300">Submitted At</span>
+                  <span className="truncate font-medium text-purple-700 dark:text-purple-300">Submitted At</span>
                 </div>
-                <span className="text-sm font-medium text-purple-600" data-testid="value-submitted">
-                  {result.submittedAt ? new Date(result.submittedAt).toLocaleString() : 'Just now'}
+                <span className="min-w-0 text-right text-[clamp(0.78rem,2.4vw,0.95rem)] font-medium text-purple-600 break-words" data-testid="value-submitted">
+                  {result.submittedAt ? new Date(result.submittedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Just now'}
                 </span>
               </div>
 
-              <div className={`flex items-center justify-between p-3 ${submissionInfo.bgColor} rounded-lg`}>
-                <div className="flex items-center gap-3">
+              <div className={`flex items-center justify-between gap-3 p-3 ${submissionInfo.bgColor} rounded-lg`}>
+                <div className="flex min-w-0 items-center gap-3">
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center ${submissionInfo.bgColor}`}>
                     <SubmissionIcon className={`w-5 h-5 ${submissionInfo.color}`} />
                   </div>
-                  <span className={`font-medium ${submissionInfo.color}`}>Submission Type</span>
+                  <span className={`truncate font-medium ${submissionInfo.color}`}>Submission Type</span>
                 </div>
-                <span className={`text-sm font-medium ${submissionInfo.color}`} data-testid="value-submission-type">
+                <span className={`min-w-0 text-right text-[clamp(0.78rem,2.4vw,0.95rem)] font-medium break-words ${submissionInfo.color}`} data-testid="value-submission-type">
                   {submissionInfo.label}
                 </span>
               </div>
@@ -554,24 +576,7 @@ export default function StudentExamResults() {
           </Card>
         )}
 
-        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center pt-3 sm:pt-4">
-          <Button 
-            variant="outline" 
-            onClick={() => setLocation('/portal/student/exams')}
-            className="flex items-center gap-2"
-            data-testid="button-view-more-exams"
-          >
-            View Available Exams
-          </Button>
-          <Button 
-            onClick={() => setLocation('/portal/student')}
-            className="flex items-center gap-2 bg-primary hover:bg-primary/90"
-            data-testid="button-go-to-dashboard"
-          >
-            <GraduationCap className="w-4 h-4" />
-            Go to Dashboard
-          </Button>
-        </div>
+
 
         <div className="text-center text-sm text-gray-500 dark:text-gray-400 py-4">
           <p>Your results have been saved and will be available in your academic records.</p>

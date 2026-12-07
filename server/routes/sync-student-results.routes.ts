@@ -67,6 +67,8 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
           remarks: string | null;
           submittedAt: string | null;
           timeTakenSeconds: number;
+          timeTakenFormatted?: string | null;
+          time_taken?: number;
           submissionReason: string;
           violationCount: number;
           examTitle: string;
@@ -94,7 +96,9 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
           remarks: result.remarks || null,
           submittedAt: submittedAtFormatted,
           timeTakenSeconds: 0,
-          submissionReason: 'manual',
+          timeTakenFormatted: null,
+          time_taken: 0,
+          submissionReason: 'unknown',
           violationCount: 0,
           examTitle: `Exam #${result.examId}`,
           subjectName: 'Unknown Subject',
@@ -166,7 +170,9 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
                 const metadata = typeof session.metadata === 'string'
                   ? JSON.parse(session.metadata)
                   : session.metadata;
-                baseResult.submissionReason = metadata.submissionReason || 'manual';
+                const timedOut = metadata?.timedOut === true || metadata?.submissionReason === 'timeout' || session.status === 'auto_timeout';
+                const violationSubmit = metadata?.submissionReason === 'violation' || metadata?.autoSubmitted === true && metadata?.violationCount > 0;
+                baseResult.submissionReason = metadata.submissionReason || (violationSubmit ? 'violation' : (timedOut ? 'timeout' : 'manual'));
                 baseResult.violationCount = metadata.violationCount || 0;
                 baseResult.timeTakenSeconds = metadata.timeTakenSeconds || 0;
               } catch (e) {
@@ -186,6 +192,7 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
             }
           }
 
+          baseResult.time_taken = baseResult.timeTakenSeconds;
           // Add formatted time for display
           if (baseResult.timeTakenSeconds > 0) {
             const mins = Math.floor(baseResult.timeTakenSeconds / 60);
@@ -283,7 +290,7 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
 
       // Get session info for time taken and submission details
       let timeTakenSeconds = 0;
-      let submissionReason = 'manual';
+      let submissionReason = 'unknown';
       let violationCount = 0;
 
       try {
@@ -295,9 +302,11 @@ export async function registerSyncStudentResultsRoutes(app: Express) {
           const metadata = typeof matchingSession.metadata === 'string'
             ? JSON.parse(matchingSession.metadata)
             : matchingSession.metadata;
+          const timedOut = metadata?.timedOut === true || metadata?.submissionReason === 'timeout' || matchingSession.status === 'auto_timeout';
+          const violationSubmit = metadata?.submissionReason === 'violation' || (metadata?.autoSubmitted === true && Number(metadata?.violationCount || 0) > 0);
           timeTakenSeconds = metadata?.timeTakenSeconds || 0;
-          submissionReason = metadata?.submissionReason || 'manual';
-          violationCount = metadata?.violationCount || 0;
+          submissionReason = metadata?.submissionReason || (violationSubmit ? 'violation' : (timedOut ? 'timeout' : 'manual'));
+          violationCount = Number(metadata?.violationCount || 0);
 
           // Fallback: compute from session start/submit times if metadata didn't have it
           if (timeTakenSeconds === 0 && matchingSession.startedAt && matchingSession.submittedAt) {

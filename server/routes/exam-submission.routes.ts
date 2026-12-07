@@ -58,8 +58,9 @@ export async function registerExamSubmissionRoutes(app: Express) {
       let reasonOverride: 'manual' | 'timeout' | 'violation' | null = null;
       if (activeSession) {
         const timing = computeExamTiming(activeSession, exam);
-        if (timing.isExpired) {
-          logExamTiming('submit-detected-expired', { sessionId: activeSession.id, remainingMs: timing.remainingMs });
+        const clientReportedExpired = typeof clientTimeRemaining === 'number' && clientTimeRemaining <= 0;
+        if (timing.isExpired || timing.remainingSeconds === 0 || clientReportedExpired) {
+          logExamTiming('submit-detected-expired', { sessionId: activeSession.id, remainingMs: timing.remainingMs, remainingSeconds: timing.remainingSeconds, clientTimeRemaining });
           reasonOverride = 'timeout';
         }
       }
@@ -169,11 +170,27 @@ export async function registerExamSubmissionRoutes(app: Express) {
 
           const filteredQuestionDetailsExisting = (exam.showCorrectAnswers ?? true) && !pendingManualGrading ? questionDetails : [];
 
+          const existingMeta = typeof completedSession.metadata === 'string'
+            ? (() => { try { return JSON.parse(completedSession.metadata as any); } catch { return {}; } })()
+            : ((completedSession.metadata as any) || {});
+          const startedAtMs = completedSession.startedAt ? new Date(completedSession.startedAt as any).getTime() : NaN;
+          const submittedAtMs = completedSession.submittedAt ? new Date(completedSession.submittedAt as any).getTime() : Date.now();
+          const timeTakenSeconds = Number(existingMeta.timeTakenSeconds) > 0
+            ? Number(existingMeta.timeTakenSeconds)
+            : (Number.isFinite(startedAtMs) && Number.isFinite(submittedAtMs) && submittedAtMs > startedAtMs ? Math.floor((submittedAtMs - startedAtMs) / 1000) : 0);
+          const mins = Math.floor(timeTakenSeconds / 60);
+          const secs = Math.max(0, timeTakenSeconds % 60);
+          const submissionReason = existingMeta.submissionReason || (String((completedSession as any).status || '').includes('timeout') ? 'timeout' : String((completedSession as any).status || '').includes('violation') ? 'violation' : 'manual');
+          const violationCountExisting = Number(existingMeta.violationCount) || 0;
           return res.json({
             submitted: true,
             alreadySubmitted: true,
+            submissionReason,
+            timedOut: submissionReason === 'timeout',
+            violationSubmit: submissionReason === 'violation',
             message: 'Exam was previously submitted. Returning existing results.',
             result: {
+              examId,
               sessionId: completedSession.id,
               score: existingResult?.score || completedSession.score || 0,
               maxScore: existingResult?.maxScore || completedSession.maxScore || exam.totalMarks || 0,
@@ -183,6 +200,10 @@ export async function registerExamSubmissionRoutes(app: Express) {
                   ? ((completedSession.score || 0) / completedSession.maxScore) * 100
                   : 0,
               submittedAt: completedSession.submittedAt?.toISOString() || new Date().toISOString(),
+              timeTakenSeconds,
+              timeTakenFormatted: mins === 0 ? `${secs}s` : `${mins}m ${secs}s`,
+              submissionReason,
+              violationCount: violationCountExisting,
               showCorrectAnswers: exam.showCorrectAnswers ?? true,
               autoGradingEnabled,
               resultReleasedAt,
@@ -192,7 +213,9 @@ export async function registerExamSubmissionRoutes(app: Express) {
                 totalQuestions: examQuestions.length,
                 answered: studentAnswers.filter(a => a.textAnswer || a.selectedOptionId).length,
                 correct: studentAnswers.filter(a => a.isCorrect).length,
-                autoScored: studentAnswers.filter(a => a.isCorrect !== null).length
+                incorrect: studentAnswers.filter(a => a.isCorrect === false).length,
+                autoScored: studentAnswers.filter(a => a.isCorrect !== null).length,
+                pendingReview: studentAnswers.filter(a => a.isCorrect === null).length
               }
             }
           });
@@ -237,11 +260,26 @@ export async function registerExamSubmissionRoutes(app: Express) {
         const existingResult = await storage.getExamResultByExamAndStudent(examId, studentId);
         const completedSession = await storage.getExamSessionById(activeSession.id);
         pendingManualGrading = !autoGradingEnabled || !(existingResult as any)?.resultReleasedAt;
+        const existingMeta = typeof completedSession?.metadata === 'string'
+          ? (() => { try { return JSON.parse(completedSession!.metadata as any); } catch { return {}; } })()
+          : ((completedSession?.metadata as any) || {});
+        const startedAtMs = completedSession?.startedAt ? new Date(completedSession.startedAt as any).getTime() : NaN;
+        const submittedAtMs = completedSession?.submittedAt ? new Date(completedSession.submittedAt as any).getTime() : now.getTime();
+        const timeTakenSecondsExisting = Number(existingMeta.timeTakenSeconds) > 0
+          ? Number(existingMeta.timeTakenSeconds)
+          : (Number.isFinite(startedAtMs) && Number.isFinite(submittedAtMs) && submittedAtMs > startedAtMs ? Math.floor((submittedAtMs - startedAtMs) / 1000) : 0);
+        const minsTaken = Math.floor(timeTakenSecondsExisting / 60);
+        const secsTaken = Math.max(0, timeTakenSecondsExisting % 60);
+        const submissionReasonExisting = existingMeta.submissionReason || (String((completedSession as any)?.status || '').includes('timeout') ? 'timeout' : String((completedSession as any)?.status || '').includes('violation') ? 'violation' : 'manual');
         return res.json({
           submitted: true,
           alreadySubmitted: true,
+          submissionReason: submissionReasonExisting,
+          timedOut: submissionReasonExisting === 'timeout',
+          violationSubmit: submissionReasonExisting === 'violation',
           message: 'Exam was already submitted by a concurrent request. Returning existing results.',
           result: {
+            examId,
             sessionId: activeSession.id,
             score: existingResult?.score || completedSession?.score || 0,
             maxScore: existingResult?.maxScore || completedSession?.maxScore || exam.totalMarks || 0,
@@ -251,6 +289,10 @@ export async function registerExamSubmissionRoutes(app: Express) {
                 ? ((completedSession.score || 0) / completedSession.maxScore) * 100
                 : 0,
             submittedAt: completedSession?.submittedAt?.toISOString() || now.toISOString(),
+            timeTakenSeconds: timeTakenSecondsExisting,
+            timeTakenFormatted: minsTaken === 0 ? `${secsTaken}s` : `${minsTaken}m ${secsTaken}s`,
+            submissionReason: submissionReasonExisting,
+            violationCount: Number(existingMeta.violationCount) || 0,
             showCorrectAnswers: exam.showCorrectAnswers ?? true,
             autoGradingEnabled,
             resultReleasedAt: (existingResult as any)?.resultReleasedAt

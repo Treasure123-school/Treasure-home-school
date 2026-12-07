@@ -51,31 +51,7 @@ const changePasswordSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 type ChangePasswordForm = z.infer<typeof changePasswordSchema>;
 
-const RATE_LIMIT_ATTEMPTS = 5;
-const RATE_LIMIT_DURATION = 10 * 60 * 1000;
 
-interface RateLimitData {
-  attempts: number;
-  lockedUntil: number | null;
-}
-
-function getRateLimitData(): RateLimitData {
-  try {
-    const data = localStorage.getItem('login_rate_limit');
-    if (data) {
-      return JSON.parse(data);
-    }
-  } catch {}
-  return { attempts: 0, lockedUntil: null };
-}
-
-function setRateLimitData(data: RateLimitData): void {
-  localStorage.setItem('login_rate_limit', JSON.stringify(data));
-}
-
-function clearRateLimitData(): void {
-  localStorage.removeItem('login_rate_limit');
-}
 
 export default function Login() {
   const { toast } = useToast();
@@ -100,7 +76,7 @@ export default function Login() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isCardVisible, setIsCardVisible] = useState(false);
   const [authPhase, setAuthPhase] = useState<'idle' | 'authenticating' | 'success'>('idle');
-  const [rateLimitInfo, setRateLimitInfo] = useState<RateLimitData>(getRateLimitData());
+  const [accountLockedUntil, setAccountLockedUntil] = useState<number | null>(null);
   const [lockoutRemaining, setLockoutRemaining] = useState<number>(0);
   const [rememberMe, setRememberMe] = useState(false);
   const lastErrorRef = useRef<string | null>(null);
@@ -111,18 +87,19 @@ export default function Login() {
   }, []);
 
   useEffect(() => {
-    if (rateLimitInfo.lockedUntil && rateLimitInfo.lockedUntil > Date.now()) {
+    if (accountLockedUntil && accountLockedUntil > Date.now()) {
       const interval = setInterval(() => {
-        const remaining = Math.max(0, rateLimitInfo.lockedUntil! - Date.now());
+        const remaining = Math.max(0, accountLockedUntil - Date.now());
         setLockoutRemaining(remaining);
         if (remaining === 0) {
-          clearRateLimitData();
-          setRateLimitInfo({ attempts: 0, lockedUntil: null });
+          setAccountLockedUntil(null);
+          setLockoutRemaining(0);
         }
       }, 1000);
       return () => clearInterval(interval);
     }
-  }, [rateLimitInfo.lockedUntil]);
+    setLockoutRemaining(0);
+  }, [accountLockedUntil]);
 
   const {
     register,
@@ -169,31 +146,12 @@ export default function Login() {
     lastErrorRef.current = null;
   };
 
-  const isLockedOut = Boolean(rateLimitInfo.lockedUntil && rateLimitInfo.lockedUntil > Date.now());
+  const isLockedOut = Boolean(accountLockedUntil && accountLockedUntil > Date.now());
 
   const formatLockoutTime = (ms: number): string => {
     const minutes = Math.floor(ms / 60000);
     const seconds = Math.floor((ms % 60000) / 1000);
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  };
-
-  const handleFailedAttempt = () => {
-    const currentData = getRateLimitData();
-    const newAttempts = currentData.attempts + 1;
-    
-    if (newAttempts >= RATE_LIMIT_ATTEMPTS) {
-      const lockData: RateLimitData = {
-        attempts: newAttempts,
-        lockedUntil: Date.now() + RATE_LIMIT_DURATION,
-      };
-      setRateLimitData(lockData);
-      setRateLimitInfo(lockData);
-      setLockoutRemaining(RATE_LIMIT_DURATION);
-    } else {
-      const newData: RateLimitData = { attempts: newAttempts, lockedUntil: null };
-      setRateLimitData(newData);
-      setRateLimitInfo(newData);
-    }
   };
 
   const normalizeErrorMessage = (message: string | undefined, statusType?: string): string => {
@@ -202,6 +160,9 @@ export default function Login() {
     }
     if (statusType === 'suspended_staff' || statusType === 'suspended_parent' || statusType === 'suspended_student') {
       return 'Your account has been suspended. Please contact the school administrator.';
+    }
+    if (statusType === 'account_locked' && message) {
+      return message;
     }
     if (statusType === 'invalid_credentials' || !message ||
         message.toLowerCase().includes('invalid') ||
@@ -236,7 +197,7 @@ export default function Login() {
   const loginMutation = useMutation({
     mutationFn: async (data: LoginForm) => {
       if (isLockedOut) {
-        throw new Error(`Too many failed attempts. Please wait ${formatLockoutTime(lockoutRemaining)}.`);
+        throw new Error(`Too many failed attempts. Please try again in ${formatLockoutTime(lockoutRemaining)}.`);
       }
 
       clearError();
@@ -248,13 +209,19 @@ export default function Login() {
       const result = await response.json();
 
       if (!response.ok) {
-        handleFailedAttempt();
-        const normalizedMessage = normalizeErrorMessage(result.message, result.statusType);
-        throw new Error(normalizedMessage);
+        if (response.status === 423 && (result?.statusType === 'account_locked' || result?.lockedUntil || result?.retryAfterSeconds)) {
+          const until = result?.lockedUntil ? new Date(result.lockedUntil).getTime() : Date.now() + Number(result?.retryAfterSeconds || 900) * 1000;
+          setAccountLockedUntil(until);
+          setLockoutRemaining(Math.max(0, until - Date.now()));
+        }
+        const normalizedMessage = normalizeErrorMessage(result?.message, result?.statusType);
+        const error = new Error(normalizedMessage) as Error & { statusType?: string };
+        error.statusType = result?.statusType;
+        throw error;
       }
       
-      clearRateLimitData();
-      setRateLimitInfo({ attempts: 0, lockedUntil: null });
+      setAccountLockedUntil(null);
+      setLockoutRemaining(0);
       return result;
     },
     onSuccess: (data) => {
@@ -456,11 +423,6 @@ export default function Login() {
                           <p className="text-sm text-red-700 dark:text-red-300 mt-1">
                             {loginError}
                           </p>
-                          {rateLimitInfo.attempts > 0 && rateLimitInfo.attempts < RATE_LIMIT_ATTEMPTS && (
-                            <p className="text-xs text-red-600 dark:text-red-400 mt-2">
-                              {RATE_LIMIT_ATTEMPTS - rateLimitInfo.attempts} attempts remaining before lockout
-                            </p>
-                          )}
                         </div>
                       </div>
                     </div>

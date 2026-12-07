@@ -138,7 +138,7 @@ export default function ParentAttendance() {
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-5 max-w-4xl mx-auto" data-testid="page-parent-attendance">
+    <div className="space-y-5" data-testid="page-parent-attendance">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">

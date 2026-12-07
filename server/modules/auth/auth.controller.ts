@@ -37,7 +37,9 @@ export class AuthController {
       res.status(statusCode).json({
         message: error.message || 'Login failed. Please try again.',
         description: error.description,
-        statusType
+        statusType,
+        retryAfterSeconds: error.retryAfterSeconds,
+        lockedUntil: error.lockedUntil
       });
     }
   };

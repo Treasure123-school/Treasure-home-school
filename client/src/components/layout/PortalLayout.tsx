@@ -123,10 +123,10 @@ export default function PortalLayout({ children, userRole, userName, userInitial
     if (userRole !== 'admin') return;
     const adminRouteGroups: Array<{ key: string; prefixes: string[] }> = [
       { key: 'admin-students', prefixes: ['/students', '/student-subjects'] },
-      { key: 'admin-staff', prefixes: ['/teachers', '/teacher-assignments', '/subject-manager/assign-teachers', '/job-vacancies'] },
+      { key: 'admin-staff', prefixes: ['/teachers', '/job-vacancies'] },
       { key: 'admin-attendance', prefixes: ['/attendance', '/academics/timetable'] },
       { key: 'admin-academics', prefixes: ['/classes', '/subjects', '/subject-manager', '/academic-terms', '/syllabus-topics', '/academics/curriculum', '/curriculum-library', '/lesson-notes', '/lesson-note-library'] },
-      { key: 'admin-exams', prefixes: ['/exams', '/exam-sessions', '/exam-reports', '/question-bank', '/results', '/comment-templates'] },
+      { key: 'admin-exams', prefixes: ['/exams', '/question-bank', '/results', '/comment-templates'] },
       { key: 'admin-finance', prefixes: ['/billing-items', '/billing-payments', '/billing-outstanding', '/billing-reports'] },
       { key: 'admin-events', prefixes: ['/calendar', '/events', '/announcements', '/messages'] },
       { key: 'admin-content', prefixes: ['/website', '/homepage-management', '/gallery'] },
@@ -243,8 +243,6 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             setIsOpen: (open: boolean) => setOpenMenuKey(open ? 'admin-staff' : null),
             items: [
               { href: `/portal/${userRole}/teachers`, icon: Users, label: 'Teachers' },
-              { href: `/portal/${userRole}/teacher-assignments`, icon: ClipboardList, label: 'Teacher-Class-Subject Assignments' },
-              { href: `/portal/${userRole}/subject-manager/assign-teachers`, icon: UserCheck, label: 'Assign Subject Teachers' },
               { href: `/portal/${userRole}/job-vacancies`, icon: Briefcase, label: 'Job Vacancies & Applications' },
             ],
           },
@@ -281,8 +279,6 @@ export default function PortalLayout({ children, userRole, userName, userInitial
               { href: '/portal/admin/exams/manage', icon: PenTool, label: 'Exam & Assessment Management' },
               { href: '/portal/admin/exams/overview', icon: BarChart3, label: 'Exam Overview & Analytics' },
               { href: '/portal/admin/question-bank', icon: Database, label: 'Question Bank' },
-              { href: '/portal/admin/exam-sessions', icon: ClipboardList, label: 'Exam Sessions' },
-              { href: '/portal/admin/exam-reports', icon: FileText, label: 'Exam Reports' },
               { href: '/portal/admin/results/publishing', icon: FileText, label: 'Report Card Publishing' },
               { href: '/portal/admin/comment-templates', icon: MessageSquare, label: 'Report Comment Templates' },
             ],
@@ -692,9 +688,9 @@ export default function PortalLayout({ children, userRole, userName, userInitial
         )}
 
         <main
-          className={`flex-1 overflow-x-hidden min-w-0 ${isExamPage ? 'p-0 overflow-hidden' : 'p-2 sm:p-4 md:p-6'}`}
+          className={`flex-1 overflow-x-hidden min-w-0 ${isExamPage ? 'p-0 overflow-hidden' : 'p-3 sm:p-4 md:p-5'}`}
         >
-          <div className={isExamPage ? 'max-w-none h-full w-full' : 'max-w-5xl mx-auto'}>
+          <div className={isExamPage ? 'max-w-none h-full w-full' : 'w-full min-w-0 max-w-[1600px] mx-auto space-y-4'}>
             {!isExamPage && <PortalBreadcrumb />}
             {children}
           </div>

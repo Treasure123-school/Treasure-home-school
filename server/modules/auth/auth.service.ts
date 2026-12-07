@@ -43,11 +43,13 @@ const MAX_LOGIN_ATTEMPTS = 5;
 const RATE_LIMIT_WINDOW = 15 * 60 * 1000; // 15 minutes
 const MAX_RATE_LIMIT_VIOLATIONS = 3;
 const LOCKOUT_VIOLATION_WINDOW = 60 * 60 * 1000; // 1 hour
+const ACCOUNT_LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 const BCRYPT_ROUNDS = 10;
 
 // In-memory rate limiting (move to Redis in production)
 const loginAttempts = new Map<string, { count: number; lastAttempt: number }>();
 const lockoutViolations = new Map<string, { count: number; timestamps: number[] }>();
+const failedLoginAttemptsByUser = new Map<string, { count: number; lastAttempt: number }>();
 
 export class AuthService {
   /**
@@ -87,7 +89,7 @@ export class AuthService {
     const isStaffAccount = roleName === 'admin' || roleName === 'teacher';
 
     // Check account status
-    this.checkAccountStatus(user, roleName, isStaffAccount);
+    await this.checkAccountStatus(user, roleName, isStaffAccount);
 
     // Verify password
     if (!user.passwordHash) {
@@ -110,6 +112,7 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
     if (!isPasswordValid) {
       this.incrementLoginAttempts(attemptKey, now);
+      await this.handleFailedAccountLoginAttempt(user, roleName, clientIp, userAgent);
       throw {
         statusCode: 401,
         message: 'Invalid Credentials',
@@ -121,6 +124,10 @@ export class AuthService {
     // Password verified - reset rate limits
     loginAttempts.delete(attemptKey);
     lockoutViolations.delete(identifier);
+    failedLoginAttemptsByUser.delete(user.id);
+    if (user.accountLockedUntil && new Date(user.accountLockedUntil) <= new Date()) {
+      await storage.unlockAccount(user.id);
+    }
 
     // Get authorized resources
     const { authorizedClasses, authorizedStudentIds } = await this.getAuthorizedResources(user.id, roleName);
@@ -228,7 +235,8 @@ export class AuthService {
     if (isLocked) {
       throw {
         statusCode: 423,
-        message: 'Your account is temporarily locked. Please contact the administrator or try again later.'
+        message: 'Your account is temporarily locked. Please try again later or use the reset link after the lock expires.',
+        statusType: 'account_locked'
       };
     }
 
@@ -318,11 +326,13 @@ export class AuthService {
     // Update password
     await storage.updateUser(resetToken.userId, {
       passwordHash: newPasswordHash,
-      mustChangePassword: false
+      mustChangePassword: false,
+      accountLockedUntil: null
     });
 
     // Mark token as used
     await storage.markPasswordResetTokenAsUsed(token);
+    failedLoginAttemptsByUser.delete(resetToken.userId);
 
     // Audit log
     await storage.createAuditLog({
@@ -357,6 +367,11 @@ export class AuthService {
         loginAttempts.delete(key);
       }
     }
+    for (const [key, data] of Array.from(failedLoginAttemptsByUser.entries())) {
+      if (now - data.lastAttempt > RATE_LIMIT_WINDOW) {
+        failedLoginAttemptsByUser.delete(key);
+      }
+    }
   }
 
   private incrementLoginAttempts(attemptKey: string, now: number) {
@@ -365,6 +380,54 @@ export class AuthService {
       count: attempts.count + 1,
       lastAttempt: now
     });
+  }
+
+  private incrementAccountLoginAttempts(userId: string, now: number) {
+    const attempts = failedLoginAttemptsByUser.get(userId) || { count: 0, lastAttempt: 0 };
+    if (now - attempts.lastAttempt > RATE_LIMIT_WINDOW) {
+      failedLoginAttemptsByUser.set(userId, { count: 1, lastAttempt: now });
+      return 1;
+    }
+    const nextCount = attempts.count + 1;
+    failedLoginAttemptsByUser.set(userId, { count: nextCount, lastAttempt: now });
+    return nextCount;
+  }
+
+  private async handleFailedAccountLoginAttempt(user: any, roleName: string | undefined, clientIp: string, userAgent?: string) {
+    const now = Date.now();
+    const failedCount = this.incrementAccountLoginAttempts(user.id, now);
+    if (failedCount < MAX_LOGIN_ATTEMPTS) return;
+
+    const lockUntil = new Date(now + ACCOUNT_LOCK_DURATION_MS);
+    await storage.lockAccount(user.id, lockUntil);
+    failedLoginAttemptsByUser.delete(user.id);
+
+    await storage.createAuditLog({
+      userId: user.id,
+      action: 'account_locked_failed_logins',
+      entityType: 'user',
+      entityId: user.id,
+      oldValue: null,
+      newValue: JSON.stringify({
+        reason: 'Too many failed login attempts',
+        failedAttempts: failedCount,
+        lockUntil,
+        roleName
+      }),
+      reason: `Account locked after ${failedCount} failed login attempts`,
+      ipAddress: clientIp,
+      userAgent: userAgent || null,
+    });
+
+    const remainingMinutes = Math.ceil(ACCOUNT_LOCK_DURATION_MS / 60000);
+    throw {
+      statusCode: 423,
+      message: 'Account Temporarily Locked',
+      description: `Too many failed login attempts. Your account has been temporarily locked for security. Please try again in ${remainingMinutes} minutes or use 'Forgot Password'.`,
+      statusType: 'account_locked',
+      retryAfterSeconds: Math.ceil(ACCOUNT_LOCK_DURATION_MS / 1000),
+      lockedUntil: lockUntil.toISOString()
+    };
   }
 
   private async handleRateLimitViolation(identifier: string, clientIp: string, now: number) {
@@ -460,7 +523,25 @@ export class AuthService {
     }
   }
 
-  private checkAccountStatus(user: any, roleName?: string, isStaffAccount?: boolean) {
+  private async checkAccountStatus(user: any, roleName?: string, isStaffAccount?: boolean) {
+    if (user.accountLockedUntil) {
+      const lockUntil = new Date(user.accountLockedUntil);
+      if (lockUntil > new Date()) {
+        const remainingMs = lockUntil.getTime() - Date.now();
+        const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+        const retryAfterSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
+        throw {
+          statusCode: 423,
+          message: 'Account Temporarily Locked',
+          description: `Too many failed login attempts. Your account has been temporarily locked for security. Please try again in ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'} or use 'Forgot Password'.`,
+          statusType: 'account_locked',
+          retryAfterSeconds,
+          lockedUntil: lockUntil.toISOString()
+        };
+      }
+      await storage.unlockAccount(user.id);
+    }
+
     // Check suspended status
     if (user.status === 'suspended') {
       this.throwSuspensionError(roleName);

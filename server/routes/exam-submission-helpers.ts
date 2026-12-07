@@ -24,14 +24,28 @@ export function withServerTiming(session: any, exam: { timeLimit?: number | null
 // only succeeds once, so only one caller actually performs the scoring.
 
 export async function autoSubmitExpiredSession(
-  session: { id: number; examId: number; studentId: string },
+  session: { id: number; examId: number; studentId: string; startedAt?: Date | string | null; metadata?: unknown },
   reason: string
 ): Promise<boolean> {
   try {
+    const now = new Date();
+    const existingMetadata = typeof session.metadata === 'string'
+      ? (() => { try { return JSON.parse(session.metadata); } catch { return {}; } })()
+      : (session.metadata && typeof session.metadata === 'object' ? session.metadata : {});
+    const startedAt = session.startedAt ? new Date(session.startedAt as any).getTime() : NaN;
+    const timeTakenSeconds = Number.isFinite(startedAt) && startedAt > 0 ? Math.max(0, Math.floor((now.getTime() - startedAt) / 1000)) : (existingMetadata as any).timeTakenSeconds;
     const claimed = await storage.claimExamSessionForSubmission(session.id, {
-      submittedAt: new Date(),
-      status: EXAM_SESSION_STATUS.SUBMITTED,
-      metadata: JSON.stringify({ submissionReason: 'timeout', autoSubmittedByServer: true, expiryDetectedAt: reason }),
+      submittedAt: now,
+      status: 'auto_timeout',
+      metadata: JSON.stringify({
+        ...(existingMetadata as any),
+        submissionReason: 'timeout',
+        submittedVia: 'auto',
+        autoSubmittedByServer: true,
+        expiryDetectedAt: reason,
+        timeTakenSeconds,
+        serverTimestamp: now.toISOString(),
+      }),
     });
 
     if (!claimed) {
@@ -42,7 +56,7 @@ export async function autoSubmitExpiredSession(
 
     logExamTiming('auto-submit-triggered', { sessionId: session.id, examId: session.examId, studentId: session.studentId, reason });
     await autoScoreExamSession(session.id, storage);
-    realtimeService.emitTableChange('exam_sessions', 'UPDATE', { id: session.id, isCompleted: true, status: EXAM_SESSION_STATUS.SUBMITTED }, undefined, session.studentId);
+    realtimeService.emitTableChange('exam_sessions', 'UPDATE', { id: session.id, isCompleted: true, status: 'auto_timeout' }, undefined, session.studentId);
     return true;
   } catch (error) {
     logExamTiming('auto-submit-error', { sessionId: session.id, error: error instanceof Error ? error.message : String(error) });

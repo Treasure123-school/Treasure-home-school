@@ -2344,12 +2344,10 @@ export default function StudentExams() {
         // Determine submission reason based on context
         const timeExpired = remaining !== null && remaining <= 0;
         let submissionReason: 'manual' | 'timeout' | 'violation' = 'manual';
-        if (isForceSubmit) {
-          if (violations && violations >= MAX_VIOLATIONS_BEFORE_AUTO_SUBMIT) {
-            submissionReason = 'violation';
-          } else if (timeExpired) {
-            submissionReason = 'timeout';
-          }
+        if (isForceSubmit && violations && violations >= MAX_VIOLATIONS_BEFORE_AUTO_SUBMIT) {
+          submissionReason = 'violation';
+        } else if (timeExpired || isForceSubmit) {
+          submissionReason = 'timeout';
         }
 
         // Collect ALL answers from localStorage to send as a safety net payload.
@@ -2521,8 +2519,11 @@ export default function StudentExams() {
         message = data.message || "Your exam has been submitted successfully. Viewing results...";
       }
       
+      const fallbackReason = data.submissionReason || (data.timedOut ? 'timeout' : data.violationSubmit ? 'violation' : 'manual');
+      const fallbackViolationCount = typeof data.violationCount === 'number' ? data.violationCount : violationCountRef.current;
+      const resultPayload = data.result ? { ...data.result, submissionReason: data.result.submissionReason ?? fallbackReason, violationCount: data.result.violationCount ?? fallbackViolationCount } : { submitted: true, submissionReason: fallbackReason, violationCount: fallbackViolationCount };
       // Redirect to exam results page with result data
-      redirectToExamResults(data.result || { submitted: true, submissionReason: 'manual' }, message, variant);
+      redirectToExamResults(resultPayload, message, variant);
     },
     onError: (error: Error) => {
       setIsScoring(false);
