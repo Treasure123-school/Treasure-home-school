@@ -51,7 +51,6 @@ const StudentManagement = lazy(() => import('@/pages/portal/StudentManagement'))
 const TeachersManagement = lazy(() => import('@/pages/portal/TeachersManagement'));
 const ClassesManagement = lazy(() => import('@/pages/portal/ClassesManagement'));
 const SubjectsManagement = lazy(() => import('@/pages/portal/SubjectsManagement'));
-const StudentSubjectAssignment = lazy(() => import('@/pages/portal/StudentSubjectAssignment'));
 const AnnouncementsManagement = lazy(() => import('@/pages/portal/AnnouncementsManagement'));
 const ReportsManagement = lazy(() => import('@/pages/portal/ReportsManagement'));
 const PerformanceMonitoring = lazy(() => import('@/pages/portal/PerformanceMonitoring'));
@@ -213,7 +212,6 @@ function PortalShell({ role }: { role: 'student' | 'teacher' | 'admin' | 'parent
             <Route path="/portal/admin/teachers" component={TeachersManagement} />
             <Route path="/portal/admin/classes" component={ClassesManagement} />
             <Route path="/portal/admin/subjects" component={SubjectsManagement} />
-            <Route path="/portal/admin/student-subjects" component={StudentSubjectAssignment} />
             <Route path="/portal/admin/announcements" component={AnnouncementsManagement} />
             <Route path="/portal/admin/reports" component={ReportsManagement} />
             <Route path="/portal/admin/performance" component={PerformanceMonitoring} />

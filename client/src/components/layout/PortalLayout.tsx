@@ -122,7 +122,7 @@ export default function PortalLayout({ children, userRole, userName, userInitial
   useEffect(() => {
     if (userRole !== 'admin') return;
     const adminRouteGroups: Array<{ key: string; prefixes: string[] }> = [
-      { key: 'admin-students', prefixes: ['/students', '/student-subjects'] },
+      { key: 'admin-students', prefixes: ['/students'] },
       { key: 'admin-staff', prefixes: ['/teachers', '/job-vacancies'] },
       { key: 'admin-attendance', prefixes: ['/attendance', '/academics/timetable'] },
       { key: 'admin-academics', prefixes: ['/classes', '/subjects', '/subject-manager', '/academic-terms', '/syllabus-topics', '/academics/curriculum', '/curriculum-library', '/lesson-notes', '/lesson-note-library'] },
@@ -234,7 +234,6 @@ export default function PortalLayout({ children, userRole, userName, userInitial
             items: [
               { href: `/portal/${userRole}/students`, icon: Users, label: 'All Students' },
               { href: `/portal/${userRole}/students/promotion`, icon: TrendingUp, label: 'Promotion & Rollover' },
-              { href: `/portal/${userRole}/student-subjects`, icon: BookOpen, label: 'Subject Assignments' },
             ],
           },
           {

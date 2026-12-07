@@ -74,7 +74,6 @@ function buildRouteTable(): RouteEntry[] {
     { pattern: '/portal/admin', crumbs: [{ label: 'Dashboard' }] },
     { pattern: '/portal/admin/students/promotion', crumbs: [{ label: 'Dashboard', href: '/portal/admin' }, { label: 'Student Management' }, { label: 'Student Promotion & Rollover' }] },
     { pattern: '/portal/admin/students', crumbs: [{ label: 'Dashboard', href: '/portal/admin' }, { label: 'Student Management' }, { label: 'All Students' }] },
-    { pattern: '/portal/admin/student-subjects', crumbs: [{ label: 'Dashboard', href: '/portal/admin' }, { label: 'Student Management' }, { label: 'Student Subject Assignments' }] },
     { pattern: '/portal/admin/parents', crumbs: [{ label: 'Dashboard', href: '/portal/admin' }, { label: 'Parents & Guardians' }] },
     { pattern: '/portal/admin/teachers', crumbs: [{ label: 'Dashboard', href: '/portal/admin' }, { label: 'Staff Management' }, { label: 'Teachers' }] },
     { pattern: '/portal/admin/job-vacancies', crumbs: [{ label: 'Dashboard', href: '/portal/admin' }, { label: 'Staff Management' }, { label: 'Job Vacancies & Applications' }] },
