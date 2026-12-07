@@ -208,7 +208,7 @@ export default function ParentDashboard() {
       {/* Header */}
       <WelcomeCard
         icon={Heart}
-        name={user.firstName}
+        name={user.lastName}
         subtitle="Stay connected with your child's education"
         data-testid="parent-role-header"
       />
