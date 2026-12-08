@@ -14,7 +14,7 @@ import {
 import { format, parseISO, isValid } from 'date-fns';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { AnswerSheetDialog } from '@/components/portal/AnswerSheetDialog';
-import { MiniStatCard, MiniStatGrid } from '@/components/shared';
+import { MiniStatCard } from '@/components/shared';
 
 interface Child {
   id: string;
@@ -205,7 +205,7 @@ export default function ParentGrades() {
     : '—';
 
   return (
-    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6" data-testid="page-parent-grades">
+    <div className="space-y-6" data-testid="page-parent-grades">
       {/* Page Header */}
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -263,7 +263,7 @@ export default function ParentGrades() {
           {!loadingGrades && grades.length > 0 && (
             <>
               {/* Summary Stats */}
-              <MiniStatGrid cols={3}>
+              <div className="grid grid-cols-2 gap-3">
                 <MiniStatCard
                   label="Average Score"
                   value={`${avgPercentage}%`}
@@ -278,14 +278,16 @@ export default function ParentGrades() {
                   color="text-primary"
                   data-testid="card-subjects-count"
                 />
-                <MiniStatCard
-                  label="Top Subject"
-                  value={topSubject}
-                  icon={Star}
-                  color="text-amber-600"
-                  data-testid="card-top-subject"
-                />
-              </MiniStatGrid>
+                <div className="col-span-2 sm:col-span-1">
+                  <MiniStatCard
+                    label="Top Subject"
+                    value={topSubject}
+                    icon={Star}
+                    color="text-amber-600"
+                    data-testid="card-top-subject"
+                  />
+                </div>
+              </div>
 
               {/* Performance Trend */}
               {trendData.length >= 2 && (
