@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-  BookOpen, TrendingUp, Award, GraduationCap, Users, BarChart2, Star, Eye, Search
+  BookOpen, TrendingUp, Award, GraduationCap, Users, BarChart2, Star, Eye, Search, Calendar
 } from 'lucide-react';
 import { format, parseISO, isValid } from 'date-fns';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
@@ -55,6 +55,73 @@ function formatDate(dateStr: string | null) {
     if (isValid(d)) return format(d, 'MMM d, yyyy');
   } catch {}
   return dateStr;
+}
+
+// Grade Result Card for mobile view
+function GradeCard({ result, onViewAnswers, testId }: { result: GradeResult; onViewAnswers: () => void; testId?: string }) {
+  return (
+    <Card data-testid={testId}>
+      <CardContent className="p-4 space-y-3">
+        {/* Name + Grade badge */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm leading-snug">{result.examName}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{result.subjectName}</p>
+          </div>
+          <Badge className={`${gradeColor(result.grade, result.percentage)} border-0 font-semibold text-xs shrink-0`}>
+            {result.grade ?? (result.percentage >= 80 ? 'A' : result.percentage >= 65 ? 'B' : result.percentage >= 50 ? 'C' : 'F')}
+          </Badge>
+        </div>
+
+        {/* Meta grid */}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5">
+            <BarChart2 className="h-3.5 w-3.5 shrink-0" />
+            <span>{result.score}/{result.maxScore}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Award className="h-3.5 w-3.5 shrink-0" />
+            <span>{result.percentage}%</span>
+          </div>
+          {result.termName && (
+            <div className="flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{result.termName} {result.termYear}</span>
+            </div>
+          )}
+          {result.examDate && (
+            <div className="flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 shrink-0" />
+              <span>{formatDate(result.examDate)}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Score bar */}
+        <div className="space-y-1">
+          <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
+            <div
+              className="h-2 rounded-full bg-primary transition-all"
+              style={{ width: `${Math.min(result.percentage, 100)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="pt-1">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full hover:bg-transparent hover:text-foreground"
+            onClick={onViewAnswers}
+          >
+            <Eye className="h-4 w-4 mr-1.5" />
+            View Answers
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function ParentGrades() {
@@ -135,7 +202,7 @@ export default function ParentGrades() {
           / afterTermFilter.filter(g => g.subjectName === best).length;
         return avg > bestAvg ? sub : best;
       }, subjects[0])
-    : null;
+    : '—';
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6" data-testid="page-parent-grades">
@@ -213,7 +280,7 @@ export default function ParentGrades() {
                 />
                 <MiniStatCard
                   label="Top Subject"
-                  value={topSubject ?? '—'}
+                  value={topSubject}
                   icon={Star}
                   color="text-amber-600"
                   data-testid="card-top-subject"
@@ -298,97 +365,40 @@ export default function ParentGrades() {
                 </div>
               </div>
 
-              {/* Grades Table */}
-              <Card className="border border-border shadow-sm">
-                <CardHeader className="pb-3 border-b border-border">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <Award className="h-4 w-4" />
-                      Exam Results
-                      {child && <span className="font-normal text-muted-foreground text-xs">— {child.firstName} {child.lastName}</span>}
-                    </CardTitle>
-                    <Badge variant="secondary">{filtered.length} results</Badge>
+              {/* Results List */}
+              {filtered.length === 0 ? (
+                <div className="text-center py-16 text-muted-foreground">
+                  <Award className="h-12 w-12 mx-auto mb-3 opacity-30" />
+                  <p className="font-medium">No results found</p>
+                  <p className="text-sm mt-1">Try adjusting your filters</p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {filtered.map((result, i) => (
+                      <GradeCard
+                        key={result.id}
+                        result={result}
+                        onViewAnswers={() => setAnswerSheet({ resultId: result.id, studentName: `${child?.firstName} ${child?.lastName}` || 'Student' })}
+                        testId={`grade-card-${i}`}
+                      />
+                    ))}
                   </div>
-                </CardHeader>
-                <CardContent className="p-0">
-                  {filtered.length === 0 ? (
-                    <div className="py-10 text-center text-muted-foreground">
-                      <p className="text-sm">
-                        {searchTerm || termFilter !== 'all' || subjectFilter !== 'all'
-                          ? 'No results match your filters.'
-                          : 'No exam results yet.'}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full">
-                        <thead>
-                          <tr className="border-b bg-muted/30">
-                            <th className="text-left py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Exam</th>
-                            <th className="text-left py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Subject</th>
-                            <th className="text-left py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide hidden sm:table-cell">Term</th>
-                            <th className="text-left py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide hidden sm:table-cell">Date</th>
-                            <th className="text-center py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Score</th>
-                            <th className="text-center py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Grade</th>
-                            <th className="text-center py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {filtered.map((g, i) => (
-                            <tr key={g.id} className="hover:bg-muted/20 transition-colors" data-testid={`grade-row-${i}`}>
-                              <td className="py-3 px-4">
-                                <p className="font-medium text-sm">{g.examName}</p>
-                                <Badge variant="outline" className="text-[10px] capitalize mt-1 sm:hidden">{g.examType}</Badge>
-                              </td>
-                              <td className="py-3 px-4">
-                                <p className="text-sm text-muted-foreground">{g.subjectName}</p>
-                              </td>
-                              <td className="py-3 px-4 hidden sm:table-cell">
-                                <p className="text-sm text-muted-foreground">
-                                  {g.termName ? `${g.termName}${g.termYear ? ` ${g.termYear}` : ''}` : '—'}
-                                </p>
-                              </td>
-                              <td className="py-3 px-4 hidden sm:table-cell">
-                                <p className="text-sm text-muted-foreground">{formatDate(g.examDate)}</p>
-                              </td>
-                              <td className="py-3 px-4">
-                                <div className="flex flex-col items-center gap-1">
-                                  <span className="text-sm font-bold">{g.score}/{g.maxScore}</span>
-                                  <div className="w-full max-w-[80px] bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
-                                    <div
-                                      className="h-1.5 rounded-full bg-primary transition-all"
-                                      style={{ width: `${Math.min(g.percentage, 100)}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-xs text-muted-foreground">{g.percentage}%</span>
-                                </div>
-                              </td>
-                              <td className="py-3 px-4 text-center">
-                                <Badge className={`${gradeColor(g.grade, g.percentage)} border-0 font-semibold text-xs`}>
-                                  {g.grade ?? (g.percentage >= 80 ? 'A' : g.percentage >= 65 ? 'B' : g.percentage >= 50 ? 'C' : 'F')}
-                                </Badge>
-                              </td>
-                              <td className="py-3 px-4 text-center">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setAnswerSheet({ resultId: g.id, studentName: `${child?.firstName} ${child?.lastName}` || 'Student' })}
-                                  className="h-8"
-                                  data-testid={`button-view-answers-${i}`}
-                                >
-                                  <Eye className="h-3.5 w-3.5 mr-1.5" />
-                                  View Answers
-                                </Button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+                  <p className="text-xs text-muted-foreground text-right">
+                    {filtered.length} result{filtered.length !== 1 ? 's' : ''} shown
+                  </p>
+                </>
+              )}
             </>
+          )}
+
+          {/* No grades yet */}
+          {!loadingGrades && grades.length === 0 && (
+            <div className="text-center py-16 text-muted-foreground">
+              <TrendingUp className="h-12 w-12 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No Results Yet</p>
+              <p className="text-sm mt-1">Exam results will appear here once available.</p>
+            </div>
           )}
         </>
       )}
@@ -399,7 +409,9 @@ export default function ParentGrades() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 rounded-xl" />)}
           </div>
-          <Skeleton className="h-64 rounded-xl" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-36 rounded-xl" />)}
+          </div>
         </div>
       )}
 
