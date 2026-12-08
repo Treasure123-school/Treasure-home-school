@@ -462,7 +462,7 @@ export async function registerExamsAnalyticsRoutes(app: Express) {
   });
 
   // Submission detail for grading panel
-  app.get('/api/teacher/submissions/:resultId/detail', authenticateUser, authorizeRoles(ROLES.TEACHER, ROLES.ADMIN), async (req, res) => {
+  app.get('/api/teacher/submissions/:resultId/detail', authenticateUser, authorizeRoles(ROLES.TEACHER, ROLES.ADMIN, ROLES.PARENT), async (req, res) => {
     try {
       const resultId = parseInt(req.params.resultId);
       if (isNaN(resultId)) return res.status(400).json({ message: 'Invalid result ID' });
