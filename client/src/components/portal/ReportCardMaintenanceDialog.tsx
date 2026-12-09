@@ -209,6 +209,7 @@ export function ReportCardMaintenanceDialog({ open, onOpenChange, selectedClass,
   const [confirmForceTest, setConfirmForceTest] = useState(false);
   const [confirmRecalc, setConfirmRecalc] = useState(false);
   const [confirmGen, setConfirmGen] = useState(false);
+  const [confirmPrune, setConfirmPrune] = useState(false);
 
   // Per-tool results
   const [recalcResult, setRecalcResult] = useState<any>(null);
@@ -218,6 +219,7 @@ export function ReportCardMaintenanceDialog({ open, onOpenChange, selectedClass,
   const [forceResult, setForceResult] = useState<any>(null);
   const [forceTestResult, setForceTestResult] = useState<any>(null);
   const [genResult, setGenResult] = useState<any>(null);
+  const [pruneResult, setPruneResult] = useState<any>(null);
 
   const termId = selectedTerm ? Number(selectedTerm) : (currentTerm?.id ?? undefined);
   const classId = selectedClass !== 'all' ? Number(selectedClass) : undefined;
@@ -312,7 +314,19 @@ export function ReportCardMaintenanceDialog({ open, onOpenChange, selectedClass,
     onError: (e: any) => toast({ title: 'Generation failed', description: e.message, variant: 'destructive' }),
   });
 
-  const anyRunning = recalcMutation.isPending || repairMutation.isPending || syncMutation.isPending || syncTestMutation.isPending || forceMutation.isPending || forceTestMutation.isPending || genMutation.isPending;
+  // ── Prune Unmapped Subjects (scoped) ────────────────────────────────────────
+  const pruneMutation = useMutation({
+    mutationFn: () => postMaintenance('/api/admin/prune-unmapped-report-card-subjects', {
+      classId,
+      termId,
+      includePublished: false,
+      forceRemoveScored: false,
+    }),
+    onSuccess: (data) => { setPruneResult(data); invalidate(); toast({ title: 'Prune complete', description: `Removed ${data.itemsRemoved ?? 0} unmapped subject row(s).` }); },
+    onError: (e: any) => toast({ title: 'Prune failed', description: e.message, variant: 'destructive' }),
+  });
+
+  const anyRunning = recalcMutation.isPending || repairMutation.isPending || syncMutation.isPending || syncTestMutation.isPending || forceMutation.isPending || forceTestMutation.isPending || genMutation.isPending || pruneMutation.isPending;
 
   const scopeLabel = termId ? 'Current term scope' : 'All terms';
 
@@ -450,6 +464,27 @@ export function ReportCardMaintenanceDialog({ open, onOpenChange, selectedClass,
               ]}
               onRun={() => setConfirmGen(true)}
             />
+
+            {/* ── Prune Unmapped Subjects (Scoped) ─────────────────────── */}
+            <ToolCard
+              icon={<Wrench className="h-3.5 w-3.5 text-amber-600" />}
+              title="Remove Unmapped Subjects (Selected Class + Term)"
+              description="Removes report-card subject rows that are not in Subject Setup for the selected class and selected term. Draft report cards only; scored rows are skipped for safety. Use this to clean past-term cards after term-specific unassignment."
+              badge={classId && termId ? 'Scoped' : 'Select class + term'}
+              buttonLabel="Remove Unmapped Subjects"
+              buttonClass="border-amber-300 text-amber-700 hover:bg-amber-50"
+              isPending={pruneMutation.isPending}
+              pendingLabel="Pruning…"
+              disabled={anyRunning || !classId || !termId}
+              result={pruneResult}
+              resultChips={[
+                { label: 'Report cards', value: pruneResult?.reportCardsProcessed ?? 0 },
+                { label: 'Removed', value: pruneResult?.itemsRemoved ?? 0 },
+                { label: 'Skipped (scored)', value: pruneResult?.itemsSkippedScored ?? 0, warn: (pruneResult?.itemsSkippedScored ?? 0) > 0 },
+                { label: 'Errors', value: pruneResult?.errors?.length ?? 0, warn: (pruneResult?.errors?.length ?? 0) > 0 },
+              ]}
+              onRun={() => setConfirmPrune(true)}
+            />
           </div>
 
           {anyRunning && (
@@ -518,6 +553,13 @@ export function ReportCardMaintenanceDialog({ open, onOpenChange, selectedClass,
         description={`Creates new report cards for students with exam results but no existing report card. Students who already have one are not touched. ${classId ? 'Filtered to selected class.' : ''} ${termId ? 'Filtered to current term.' : ''}`}
         label="Generate"
         onConfirm={() => genMutation.mutate()}
+      />
+      <Confirm
+        open={confirmPrune} onOpenChange={setConfirmPrune}
+        title="Remove unmapped subjects for this class/term?"
+        description={`Removes subject rows not mapped in Subject Setup for the selected class and term. Draft report cards only; rows with existing scores are skipped for safety. ${classId && termId ? '' : 'Select a specific class and term first.'}`}
+        label="Remove Unmapped"
+        onConfirm={() => pruneMutation.mutate()}
       />
     </>
   );

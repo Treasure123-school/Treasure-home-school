@@ -460,7 +460,11 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
             continue;
           }
 
-          const effectiveDept = isSeniorSecondary ? studentDept : undefined;
+          if (isSeniorSecondary && !studentDept) {
+            errors.push(`Skipped student ${student.id} (class ${classId}) - SS student has no department set`);
+            continue;
+          }
+          const effectiveDept = isSeniorSecondary ? studentDept : (null as any);
           const mappedSubjects = await this.getSubjectsByClassAndDepartment(classId, effectiveDept);
 
           if (mappedSubjects.length === 0) {
@@ -540,7 +544,12 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
         );
 
       const studentDept = (student as any).department?.toLowerCase()?.trim() || undefined;
-      const effectiveDept = isSeniorSecondary ? studentDept : undefined;
+      // SS students without department are ambiguous; skip cleanup to avoid cross-department deletions.
+      if (isSeniorSecondary && !studentDept) {
+        console.warn(`[CLEANUP] Skipping student ${studentId}: SS class but no department set`);
+        return { removed: 0, kept: 0 };
+      }
+      const effectiveDept = isSeniorSecondary ? studentDept : (null as any);
 
       // Only clean DRAFT report cards to protect historical published cards
       const reportCards = await db.select()

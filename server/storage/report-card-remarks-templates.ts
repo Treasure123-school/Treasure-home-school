@@ -360,40 +360,16 @@ export class DatabaseStorageReportCardRemarks extends DatabaseStorageReportCardG
         const rawDepartment = (student[0].department || '').trim().toLowerCase();
         const studentDepartment = rawDepartment.length > 0 ? rawDepartment : undefined;
 
-        // PRIORITY 1: Check student's personal subject assignments (from studentSubjectAssignments table)
-        // This is the authoritative source for what subjects a student should have on their report card
-        const studentSubjectAssignments = await db.select({ subjectId: schema.studentSubjectAssignments.subjectId })
-          .from(schema.studentSubjectAssignments)
-          .where(and(
-            eq(schema.studentSubjectAssignments.studentId, studentId),
-            eq(schema.studentSubjectAssignments.classId, classId),
-            eq(schema.studentSubjectAssignments.isActive, true)
-          ));
-
+        // Use class_subject_mappings for the REPORT CARD'S term as source of truth.
+        // (student_subject_assignments is not term-scoped and can leak current-term subjects into old report cards)
+        const effectiveDept = isSeniorSecondary ? studentDepartment : (null as any);
+        if (isSeniorSecondary && !studentDepartment) {
+          console.log(`[REPORT-CARD-SYNC] SS student ${studentId} has no department; skipping subject auto-fill to avoid mixup`);
+        }
         let relevantSubjects: any[] = [];
-
-        if (studentSubjectAssignments.length > 0) {
-          // Use student's personal subject assignments - respects department selection
-          const studentSubjectIds = studentSubjectAssignments.map((a: { subjectId: number }) => a.subjectId);
-          relevantSubjects = await db.select()
-            .from(schema.subjects)
-            .where(and(
-              inArray(schema.subjects.id, studentSubjectIds),
-              eq(schema.subjects.isActive, true)
-            ));
-          console.log(`[REPORT-CARD-SYNC] Using ${relevantSubjects.length} subjects from student's personal assignments`);
-        } else {
-          // PRIORITY 2: Use class_subject_mappings as SINGLE SOURCE OF TRUTH
-          // NO FALLBACK - Admin must configure subjects via Subject Manager
-          relevantSubjects = await this.getSubjectsByClassAndDepartment(classId, studentDepartment);
-
-          if (relevantSubjects.length > 0) {
-            console.log(`[REPORT-CARD-SYNC] Using ${relevantSubjects.length} subjects from class_subject_mappings (department: ${studentDepartment || 'none'})`);
-          } else {
-            // No fallback - if no mappings exist, create empty report card
-            // Admin must assign subjects via the Subject Manager
-            console.log(`[REPORT-CARD-SYNC] No subjects found in class_subject_mappings for class ${classId}, department: ${studentDepartment || 'none'}. Admin must assign subjects.`);
-          }
+        if (!isSeniorSecondary || studentDepartment) {
+          relevantSubjects = await this.getSubjectsByClassAndDepartment(classId, effectiveDept, termId);
+          console.log(`[REPORT-CARD-SYNC] Using ${relevantSubjects.length} term-scoped class_subject_mappings for term ${termId} (department: ${effectiveDept || 'none'})`);
         }
 
         console.log(`[REPORT-CARD-SYNC] Creating ${relevantSubjects.length} subject items for ${isSeniorSecondary ? `SS ${studentDepartment || 'no-dept'}` : 'non-SS'} student`);
@@ -412,59 +388,49 @@ export class DatabaseStorageReportCardRemarks extends DatabaseStorageReportCardG
       } else {
         reportCardId = reportCard[0].id;
 
-        // ALSO check existing report cards for missing subjects and add them
-        // This ensures students get all their assigned subjects even if report card was created before assignments
-        const existingItems = await db.select({ subjectId: schema.reportCardItems.subjectId })
-          .from(schema.reportCardItems)
-          .where(eq(schema.reportCardItems.reportCardId, reportCardId));
-
-        const existingSubjectIds = new Set(existingItems.map((item: { subjectId: number }) => item.subjectId));
-
-        // Get student's class and department info
-        const studentClass = await db.select()
-          .from(schema.classes)
-          .where(eq(schema.classes.id, classId))
-          .limit(1);
-
-        const isSeniorSecondary = studentClass.length > 0 &&
-          (studentClass[0].level || '').trim().toLowerCase() === 'senior secondary';
-        const rawDepartment = (student[0].department || '').trim().toLowerCase();
-        const studentDepartment = rawDepartment.length > 0 ? rawDepartment : undefined;
-
-        // Get all subjects that should be assigned
-        const studentSubjectAssignments = await db.select({ subjectId: schema.studentSubjectAssignments.subjectId })
-          .from(schema.studentSubjectAssignments)
-          .where(and(
-            eq(schema.studentSubjectAssignments.studentId, studentId),
-            eq(schema.studentSubjectAssignments.classId, classId),
-            eq(schema.studentSubjectAssignments.isActive, true)
-          ));
-
-        let assignedSubjectIds: number[] = [];
-
-        if (studentSubjectAssignments.length > 0) {
-          assignedSubjectIds = studentSubjectAssignments.map((a: { subjectId: number }) => a.subjectId);
+        // Only auto-add missing subjects for DRAFT report cards. Published/finalized
+        // historical report cards must not be mutated by exam-sync side effects.
+        const rcStatus = (reportCard[0] as any).status;
+        if (rcStatus !== 'draft') {
+          console.log(`[REPORT-CARD-SYNC] Skipping missing-subject auto-add for non-draft report card ${reportCardId} (status=${rcStatus})`);
         } else {
-          const relevantSubjects = await this.getSubjectsByClassAndDepartment(classId, studentDepartment);
-          assignedSubjectIds = relevantSubjects.map(s => s.id);
-        }
+          const existingItems = await db.select({ subjectId: schema.reportCardItems.subjectId })
+            .from(schema.reportCardItems)
+            .where(eq(schema.reportCardItems.reportCardId, reportCardId));
 
-        // Find and add missing subjects
-        const missingSubjectIds = assignedSubjectIds.filter(id => !existingSubjectIds.has(id));
+          const existingSubjectIds = new Set(existingItems.map((item: { subjectId: number }) => item.subjectId));
 
-        if (missingSubjectIds.length > 0) {
-          console.log(`[REPORT-CARD-SYNC] Adding ${missingSubjectIds.length} missing subjects to existing report card ${reportCardId} for student ${studentId}`);
+          const studentClass = await db.select()
+            .from(schema.classes)
+            .where(eq(schema.classes.id, classId))
+            .limit(1);
 
-          for (const missingSubjectId of missingSubjectIds) {
-            await db.insert(schema.reportCardItems)
-              .values({
-                reportCardId,
-                subjectId: missingSubjectId,
-                totalMarks: 100,
-                obtainedMarks: 0,
-                percentage: 0
-              })
-              .onConflictDoNothing();
+          const isSeniorSecondary = studentClass.length > 0 &&
+            (studentClass[0].level || '').trim().toLowerCase() === 'senior secondary';
+          const rawDepartment = (student[0].department || '').trim().toLowerCase();
+          const studentDepartment = rawDepartment.length > 0 ? rawDepartment : undefined;
+          const effectiveDept = isSeniorSecondary ? studentDepartment : (null as any);
+
+          let assignedSubjectIds: number[] = [];
+          if (!isSeniorSecondary || studentDepartment) {
+            const relevantSubjects = await this.getSubjectsByClassAndDepartment(classId, effectiveDept, termId);
+            assignedSubjectIds = relevantSubjects.map((s: any) => s.id);
+          }
+
+          const missingSubjectIds = assignedSubjectIds.filter(id => !existingSubjectIds.has(id));
+          if (missingSubjectIds.length > 0) {
+            console.log(`[REPORT-CARD-SYNC] Adding ${missingSubjectIds.length} missing term-scoped subjects to draft report card ${reportCardId} for student ${studentId}`);
+            for (const missingSubjectId of missingSubjectIds) {
+              await db.insert(schema.reportCardItems)
+                .values({
+                  reportCardId,
+                  subjectId: missingSubjectId,
+                  totalMarks: 100,
+                  obtainedMarks: 0,
+                  percentage: 0
+                })
+                .onConflictDoNothing();
+            }
           }
         }
       }
@@ -507,6 +473,8 @@ export class DatabaseStorageReportCardRemarks extends DatabaseStorageReportCardG
       // 5. Skip if manually overridden — unless forceSync is true (explicit teacher/admin sync)
       if (reportCardItem[0].isOverridden && !forceSync) {
         console.log(`[REPORT-CARD-SYNC] Item ${reportCardItem[0].id} is manually overridden, skipping auto-update`);
+        // Still refresh totals from stored raw scores so existing manual scores display consistently.
+        try { await this.reapplyWeightedScoresToItems(reportCardId); } catch {}
         return { success: true, reportCardId, message: 'Skipped - item manually overridden' };
       }
       // If force-syncing an overridden item, clear the override flag first

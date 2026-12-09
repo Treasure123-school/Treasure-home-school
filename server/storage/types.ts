@@ -666,9 +666,9 @@ export interface IStorage {
   // Class subject mappings
   createClassSubjectMapping(mapping: InsertClassSubjectMapping): Promise<ClassSubjectMapping>;
   getClassSubjectMappingById(id: number): Promise<ClassSubjectMapping | undefined>;
-  getClassSubjectMappings(classId: number, department?: string, termId?: number): Promise<ClassSubjectMapping[]>;
+  getClassSubjectMappings(classId: number, department?: string | null, termId?: number): Promise<ClassSubjectMapping[]>;
   getAllClassSubjectMappings(termId?: number): Promise<ClassSubjectMapping[]>;
-  getSubjectsByClassAndDepartment(classId: number, department?: string, termId?: number): Promise<Subject[]>;
+  getSubjectsByClassAndDepartment(classId: number, department?: string | null, termId?: number): Promise<Subject[]>;
   deleteClassSubjectMapping(id: number): Promise<boolean>;
   deleteClassSubjectMappingsByClass(classId: number): Promise<boolean>;
   bulkUpdateClassSubjectMappings(additions: Array<{ classId: number; subjectId: number; department: string | null; isCompulsory?: boolean; termId?: number; sessionId?: number }>, removals: Array<{ classId: number; subjectId: number; department: string | null; termId?: number }>): Promise<{ added: number; removed: number; affectedClassIds: number[] }>;
@@ -686,6 +686,7 @@ export interface IStorage {
   cleanupReportCardItems(studentId: string): Promise<{ removed: number; kept: number }>;
   cleanupReportCardsForClasses(classIds: number[]): Promise<{ studentsProcessed: number; itemsRemoved: number; errors: string[] }>;
   cleanupAllReportCards(): Promise<{ studentsProcessed: number; itemsRemoved: number; errors: string[] }>;
+  pruneUnmappedReportCardItemsForClassTerm(params: { classId: number; termId: number; includePublished?: boolean; forceRemoveScored?: boolean }): Promise<{ studentsProcessed: number; reportCardsProcessed: number; itemsRemoved: number; itemsSkippedScored: number; errors: string[] }>;
 
   // FIX: Add missing subjects to existing report cards when new mappings are added
   addMissingSubjectsToReportCards(classIds: number[]): Promise<{ studentsProcessed: number; itemsAdded: number; examScoresSynced: number; errors: string[] }>;

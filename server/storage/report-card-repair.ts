@@ -66,7 +66,8 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
         return ids;
       };
 
-      // ── 4. All report cards for all students (1 query) ────────────────────
+      // ── 4. All DRAFT report cards for all students (1 query) ──────────────
+      // Historical published/finalized cards are protected from automatic mutation.
       const studentIds: string[] = [];
       for (const s of students) studentIds.push(s.id);
       const allReportCards = await db.select({
@@ -75,7 +76,10 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
         termId: schema.reportCards.termId,
         gradingScale: schema.reportCards.gradingScale,
       }).from(schema.reportCards)
-        .where(inArray(schema.reportCards.studentId, studentIds));
+        .where(and(
+          inArray(schema.reportCards.studentId, studentIds),
+          eq(schema.reportCards.status, 'draft')
+        ));
 
       if (!allReportCards.length) return { studentsProcessed: students.length, itemsAdded: 0, examScoresSynced: 0, errors: [] };
 
@@ -112,6 +116,11 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
           classInfo.name?.toLowerCase().includes(l.toLowerCase())
         );
         const dept = isSS ? (student.department?.toLowerCase().trim() || undefined) : undefined;
+        // SS students without a department must not receive all-department subject mappings.
+        if (isSS && !dept) {
+          errors.push(`Skipped student ${student.id} (class ${student.classId}) - SS student has no department set`);
+          continue;
+        }
 
         for (const rc of rcByStudent.get(student.id) || []) {
           // CRITICAL: Use THIS report card's term to determine allowed subjects (preserves historical accuracy)
@@ -224,9 +233,10 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
         }
 
         // ── 11. Recalculate only report cards that actually changed ──────────
+        // Use reapplyWeightedScoresToItems so weights/grades/remarks are computed correctly
+        // (not just raw totals) after raw exam/test scores were written above.
         for (const rcId of rcIdsToRecalculate) {
-          const meta = rcMeta.get(rcId);
-          await this.recalculateReportCard(rcId, meta?.gradingScale || 'standard').catch((e: any) => {
+          await this.reapplyWeightedScoresToItems(rcId).catch((e: any) => {
             errors.push(`Recalculate RC ${rcId}: ${e.message}`);
           });
         }
@@ -327,8 +337,9 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
       }
 
       // Phase 3+4: Recalculate all report cards changed in phase 2
+      // Use weighted recalculation so grades/percentages/remarks are correct.
       for (const rcId of phase2RcIds) {
-        await this.recalculateReportCard(rcId, rcGradingMap.get(rcId) || 'standard').catch((e: any) => {
+        await this.reapplyWeightedScoresToItems(rcId).catch((e: any) => {
           errors.push(`Phase2 recalculate RC ${rcId}: ${e.message}`);
         });
       }
@@ -360,6 +371,79 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
    *   every row that was just updated.
    */
 
+  async pruneUnmappedReportCardItemsForClassTerm(params: { classId: number; termId: number; includePublished?: boolean; forceRemoveScored?: boolean }): Promise<{ studentsProcessed: number; reportCardsProcessed: number; itemsRemoved: number; itemsSkippedScored: number; errors: string[] }> {
+    const { classId, termId, includePublished = false, forceRemoveScored = false } = params;
+    const errors: string[] = [];
+    let studentsProcessed = 0;
+    let reportCardsProcessed = 0;
+    let itemsRemoved = 0;
+    let itemsSkippedScored = 0;
+
+    try {
+      const classInfo = await this.getClass(classId);
+      if (!classInfo) return { studentsProcessed: 0, reportCardsProcessed: 0, itemsRemoved: 0, itemsSkippedScored: 0, errors: ['Class not found'] };
+      const isSS = ['SS1','SS2','SS3','Senior Secondary'].some(l =>
+        classInfo.level?.toLowerCase().includes(l.toLowerCase()) || classInfo.name?.toLowerCase().includes(l.toLowerCase())
+      );
+
+      const reportCards = await db.select({
+        id: schema.reportCards.id,
+        studentId: schema.reportCards.studentId,
+        status: schema.reportCards.status,
+        gradingScale: schema.reportCards.gradingScale,
+      })
+      .from(schema.reportCards)
+      .where(and(
+        eq(schema.reportCards.classId, classId),
+        eq(schema.reportCards.termId, termId),
+        ...(includePublished ? [] : [eq(schema.reportCards.status, 'draft')])
+      ));
+
+      const studentIds = [...new Set(reportCards.map((r: any) => r.studentId))];
+      const students = studentIds.length ? await db.select({ id: schema.students.id, department: schema.students.department })
+        .from(schema.students).where(inArray(schema.students.id, studentIds)) : [];
+      const studentMap = new Map<string, { id: string; department: string | null }>(students.map((s: any) => [s.id, s]));
+
+      const touchedStudentIds = new Set<string>();
+      for (const rc of reportCards) {
+        try {
+          const student = studentMap.get(rc.studentId);
+          const dept = isSS ? (student?.department?.toLowerCase().trim() || undefined) : (null as any);
+          if (isSS && !dept) {
+            errors.push(`Skipped report card ${rc.id}: SS student ${rc.studentId} has no department`);
+            continue;
+          }
+          const allowedSubjects = await this.getSubjectsByClassAndDepartment(classId, dept, termId);
+          if (allowedSubjects.length === 0) {
+            errors.push(`Skipped report card ${rc.id}: no mapped subjects for class ${classId} term ${termId}${dept ? ` (${dept})` : ''}`);
+            continue;
+          }
+          const allowedIds = new Set(allowedSubjects.map(s => s.id));
+          const items = await db.select().from(schema.reportCardItems).where(eq(schema.reportCardItems.reportCardId, rc.id));
+          let removedForRc = 0;
+          for (const item of items) {
+            if (allowedIds.has(item.subjectId)) continue;
+            const hasScores = item.testScore !== null || item.examScore !== null || (item.obtainedMarks ?? 0) > 0 || (item.percentage ?? 0) > 0;
+            if (hasScores && !forceRemoveScored) { itemsSkippedScored++; continue; }
+            await db.delete(schema.reportCardItems).where(eq(schema.reportCardItems.id, item.id));
+            itemsRemoved++; removedForRc++;
+          }
+          reportCardsProcessed++;
+          touchedStudentIds.add(rc.studentId);
+          if (removedForRc > 0) {
+            await this.reapplyWeightedScoresToItems(rc.id);
+          }
+        } catch (e: any) {
+          errors.push(`Report card ${rc.id}: ${e.message}`);
+        }
+      }
+      studentsProcessed = touchedStudentIds.size;
+      return { studentsProcessed, reportCardsProcessed, itemsRemoved, itemsSkippedScored, errors };
+    } catch (error: any) {
+      return { studentsProcessed, reportCardsProcessed, itemsRemoved, itemsSkippedScored, errors: [error.message] };
+    }
+  }
+
   async repairAllReportCards(): Promise<{ studentsProcessed: number; itemsAdded: number; examScoresSynced: number; errors: string[] }> {
     const errors: string[] = [];
     try {
@@ -374,12 +458,12 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
       const phase1 = await this.addMissingSubjectsToReportCards(classIds);
       errors.push(...phase1.errors);
 
-      // ── Phase 2: Bulk-fill NULL scores on ALL existing items ──────────────
-      // Fills exam_score where it is currently NULL and is_overridden = false.
-      // Uses DISTINCT ON (rc.id, subject_id) so one result per student/subject.
+      // ── Phase 2: Bulk-fill NULL raw scores on ALL existing items ──────────
+      // Only fills missing raw score slots (never overrides). Weighted totals/grades
+      // are recalculated afterwards via reapplyWeightedScoresToItems() for correctness.
       console.log('[REPAIR-REPORT-CARDS] Phase 2 — bulk-filling NULL exam scores on existing items...');
 
-      await db.execute(sql`
+      const filledExam = await db.execute(sql`
         UPDATE report_card_items rci
         SET
           exam_exam_id         = subq.exam_id,
@@ -407,11 +491,12 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
         WHERE rci.report_card_id = subq.rc_id
           AND rci.subject_id     = subq.subject_id
           AND rci.exam_score     IS NULL
-          AND rci.is_overridden  = false
+          AND COALESCE(rci.is_overridden, false) = false
+        RETURNING rci.report_card_id
       `);
 
       // Same for test-type (CA / quiz / assignment) scores
-      await db.execute(sql`
+      const filledTest = await db.execute(sql`
         UPDATE report_card_items rci
         SET
           test_exam_id         = subq.exam_id,
@@ -439,63 +524,35 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
         WHERE rci.report_card_id = subq.rc_id
           AND rci.subject_id     = subq.subject_id
           AND rci.test_score     IS NULL
-          AND rci.is_overridden  = false
+          AND COALESCE(rci.is_overridden, false) = false
+        RETURNING rci.report_card_id
       `);
 
-      // ── Phase 3: Recalculate obtained_marks / percentage on updated items ─
-      await db.execute(sql`
-        UPDATE report_card_items rci
-        SET
-          obtained_marks = COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0),
-          percentage     = CASE
-            WHEN COALESCE(rci.exam_max_score, 0) + COALESCE(rci.test_max_score, 0) > 0
-            THEN LEAST(100, ROUND(
-              ( COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0) )::numeric
-              / NULLIF(COALESCE(rci.exam_max_score, 0) + COALESCE(rci.test_max_score, 0), 0)
-              * 100
-            ))
-            WHEN rci.total_marks > 0
-            THEN LEAST(100, ROUND(
-              ( COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0) )::numeric
-              / rci.total_marks * 100
-            ))
-            ELSE 0
-          END,
-          updated_at = NOW()
-        WHERE
-          (rci.exam_score IS NOT NULL OR rci.test_score IS NOT NULL)
-          AND (
-            rci.obtained_marks != COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0)
-            OR rci.percentage = 0
-          )
-      `);
+      // ── Phase 3: Recalculate affected report cards with proper weighting ──
+      const affectedRcIds = new Set<number>();
+      for (const row of ((filledExam as any).rows || []) as any[]) {
+        if (row?.report_card_id) affectedRcIds.add(Number(row.report_card_id));
+      }
+      for (const row of ((filledTest as any).rows || []) as any[]) {
+        if (row?.report_card_id) affectedRcIds.add(Number(row.report_card_id));
+      }
+      console.log(`[REPAIR-REPORT-CARDS] Phase 3 — weighted recalculation for ${affectedRcIds.size} affected report cards...`);
+      let recalculated = 0;
+      for (const rcId of affectedRcIds) {
+        try {
+          await this.reapplyWeightedScoresToItems(rcId);
+          recalculated++;
+        } catch (e: any) {
+          errors.push(`Phase3 recalculate RC ${rcId}: ${e.message}`);
+        }
+      }
 
-      // ── Phase 4: Recalculate report_cards header totals ───────────────────
-      await db.execute(sql`
-        UPDATE report_cards rc
-        SET
-          total_score        = agg.total_obtained,
-          average_score      = agg.avg_pct::integer,
-          average_percentage = agg.avg_pct::integer,
-          updated_at         = NOW()
-        FROM (
-          SELECT
-            rci.report_card_id,
-            COALESCE(SUM(rci.obtained_marks), 0)    AS total_obtained,
-            COALESCE(ROUND(AVG(rci.percentage)), 0) AS avg_pct
-          FROM report_card_items rci
-          WHERE (rci.exam_score IS NOT NULL OR rci.test_score IS NOT NULL)
-          GROUP BY rci.report_card_id
-        ) agg
-        WHERE rc.id = agg.report_card_id
-      `);
-
-      console.log(`[REPAIR-REPORT-CARDS] Done — phase1: ${phase1.itemsAdded} items added, ${phase1.examScoresSynced} new scores; phase2: bulk NULL-score fill + recalculate complete`);
+      console.log(`[REPAIR-REPORT-CARDS] Done — phase1: ${phase1.itemsAdded} items added, ${phase1.examScoresSynced} new scores; phase2: bulk NULL-score fill; phase3: ${recalculated} weighted recalcs`);
 
       return {
         studentsProcessed: phase1.studentsProcessed,
         itemsAdded:        phase1.itemsAdded,
-        examScoresSynced:  phase1.examScoresSynced,
+        examScoresSynced:  phase1.examScoresSynced + affectedRcIds.size,
         errors,
       };
     } catch (error: any) {

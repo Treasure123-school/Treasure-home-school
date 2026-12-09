@@ -64,6 +64,35 @@ router.post(
   },
 );
 
+// ─── 1b. Prune unmapped report card subjects (scoped, safe) ──────────────────
+router.post(
+  '/api/admin/prune-unmapped-report-card-subjects',
+  authenticateUser,
+  authorizeRoles(ROLES.ADMIN),
+  async (req: Request, res: Response) => {
+    try {
+      const { classId, termId, includePublished, forceRemoveScored } = req.body || {};
+      const cid = Number(classId);
+      const tid = Number(termId);
+      if (!cid || !tid) return res.status(400).json({ message: 'classId and termId are required' });
+      const result = await storage.pruneUnmappedReportCardItemsForClassTerm({
+        classId: cid,
+        termId: tid,
+        includePublished: !!includePublished,
+        forceRemoveScored: !!forceRemoveScored,
+      });
+      invalidateReportCardCaches();
+      res.json({
+        message: `Pruned unmapped subjects for class ${cid}, term ${tid}. Removed ${result.itemsRemoved} item(s).`,
+        ...result,
+      });
+    } catch (error: any) {
+      console.error('[ADMIN-PRUNE-UNMAPPED] Error:', error);
+      res.status(500).json({ message: error.message ?? 'Failed to prune unmapped report card subjects' });
+    }
+  },
+);
+
 // ─── 2. Repair All Report Cards ───────────────────────────────────────────────
 // Adds missing subjects to every existing report card and syncs exam scores.
 // Delegates to addMissingSubjectsToReportCards which is already bulk-optimised.

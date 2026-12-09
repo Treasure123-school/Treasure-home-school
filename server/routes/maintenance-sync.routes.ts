@@ -119,76 +119,37 @@ router.post(
           AND COALESCE(rci.is_overridden, false) = false
       `);
 
-      // ── Step 3: Recalculate obtained_marks + percentage ──────────────────
-      await db.execute(sql`
-        UPDATE report_card_items rci
-        SET
-          obtained_marks = COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0),
-          percentage     = CASE
-            WHEN COALESCE(rci.exam_max_score, 0) + COALESCE(rci.test_max_score, 0) > 0
-            THEN LEAST(100, ROUND(
-              ( COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0) )::numeric
-              / NULLIF(COALESCE(rci.exam_max_score, 0) + COALESCE(rci.test_max_score, 0), 0)
-              * 100
-            ))
-            WHEN rci.total_marks > 0
-            THEN LEAST(100, ROUND(
-              ( COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0) )::numeric
-              / rci.total_marks * 100
-            ))
-            ELSE 0
-          END,
-          updated_at = NOW()
-        WHERE rci.test_score IS NOT NULL
-          AND rci.report_card_id IN (
-            SELECT DISTINCT rc2.id
-            FROM report_cards rc2
-            JOIN exam_results er ON er.student_id = rc2.student_id
-            JOIN exams e ON e.id = er.exam_id
-              AND e.term_id = rc2.term_id
-              AND e.exam_type IN ('test', 'quiz', 'assignment')
-            WHERE COALESCE(er.score, er.marks_obtained) IS NOT NULL
-            ${termFilter}
-          )
+      // ── Step 3: Recalculate affected report cards with proper weighting ──
+      const affectedRows = await db.execute(sql`
+        SELECT DISTINCT rc2.id AS report_card_id
+        FROM report_cards rc2
+        JOIN exam_results er ON er.student_id = rc2.student_id
+        JOIN exams e ON e.id = er.exam_id
+          AND e.term_id = rc2.term_id
+          AND e.exam_type IN ('test', 'quiz', 'assignment')
+        WHERE COALESCE(er.score, er.marks_obtained) IS NOT NULL
+        ${termFilter}
       `);
-
-      // ── Step 4: Recalculate report_cards header totals ───────────────────
-      await db.execute(sql`
-        UPDATE report_cards rc
-        SET
-          total_score        = agg.total_obtained,
-          average_score      = agg.avg_pct::integer,
-          average_percentage = agg.avg_pct::integer,
-          updated_at         = NOW()
-        FROM (
-          SELECT
-            rci.report_card_id,
-            COALESCE(SUM(rci.obtained_marks), 0)    AS total_obtained,
-            COALESCE(ROUND(AVG(rci.percentage)), 0) AS avg_pct
-          FROM report_card_items rci
-          WHERE rci.report_card_id IN (
-            SELECT DISTINCT rc2.id
-            FROM report_cards rc2
-            JOIN exam_results er ON er.student_id = rc2.student_id
-            JOIN exams e ON e.id = er.exam_id
-              AND e.term_id = rc2.term_id
-              AND e.exam_type IN ('test', 'quiz', 'assignment')
-            WHERE COALESCE(er.score, er.marks_obtained) IS NOT NULL
-            ${termFilter}
-          )
-          GROUP BY rci.report_card_id
-        ) agg
-        WHERE rc.id = agg.report_card_id
-      `);
+      const affectedRcIds = ((affectedRows as any).rows || []).map((r: any) => Number(r.report_card_id)).filter(Boolean);
+      let recalculated = 0;
+      for (const rcId of affectedRcIds) {
+        try {
+          await storage.reapplyWeightedScoresToItems(rcId);
+          recalculated++;
+        } catch (e: any) {
+          console.error(`[ADMIN-SYNC-TEST] Recalc failed for RC ${rcId}:`, e?.message || e);
+        }
+      }
 
       invalidateReportCardCaches();
-      console.log(`[ADMIN-SYNC-TEST] Done — ${totalCount} test-score slot(s) filled for ${termLabel}`);
+      console.log(`[ADMIN-SYNC-TEST] Done — ${totalCount} test-score slot(s) filled for ${termLabel}, ${recalculated} report cards recalculated`);
 
       res.json({
-        message: `Test score sync complete: ${totalCount} slot(s) filled for ${termLabel}`,
+        message: `Test score sync complete: ${totalCount} slot(s) filled, ${recalculated} report card(s) recalculated for ${termLabel}`,
         total:   totalCount,
         synced:  totalCount,
         failed:  0,
+        recalculated,
       });
     } catch (error: any) {
       console.error('[ADMIN-SYNC-TEST] Error:', error);
@@ -274,73 +235,36 @@ router.post(
           updated_at           = NOW()
       `);
 
-      // ── Step 3: Recalculate obtained_marks + percentage ──────────────────
-      await db.execute(sql`
-        UPDATE report_card_items rci
-        SET
-          obtained_marks = COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0),
-          percentage     = CASE
-            WHEN COALESCE(rci.exam_max_score, 0) + COALESCE(rci.test_max_score, 0) > 0
-            THEN LEAST(100, ROUND(
-              ( COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0) )::numeric
-              / NULLIF(COALESCE(rci.exam_max_score, 0) + COALESCE(rci.test_max_score, 0), 0)
-              * 100
-            ))
-            WHEN rci.total_marks > 0
-            THEN LEAST(100, ROUND(
-              ( COALESCE(rci.exam_score, 0) + COALESCE(rci.test_score, 0) )::numeric
-              / rci.total_marks * 100
-            ))
-            ELSE 0
-          END,
-          updated_at = NOW()
-        WHERE rci.report_card_id IN (
-          SELECT DISTINCT rc.id
-          FROM report_cards rc
-          JOIN exam_results er ON er.student_id = rc.student_id
-          JOIN exams e ON e.id = er.exam_id AND e.term_id = rc.term_id
-          WHERE COALESCE(er.score, er.marks_obtained) IS NOT NULL
-            AND e.exam_type IN ('test', 'quiz', 'assignment')
-          ${termFilter}
-        )
+      // ── Step 3: Recalculate affected report cards with proper weighting ──
+      const affectedRows = await db.execute(sql`
+        SELECT DISTINCT rc.id AS report_card_id
+        FROM report_cards rc
+        JOIN exam_results er ON er.student_id = rc.student_id
+        JOIN exams e ON e.id = er.exam_id AND e.term_id = rc.term_id
+        WHERE COALESCE(er.score, er.marks_obtained) IS NOT NULL
+          AND e.exam_type IN ('test', 'quiz', 'assignment')
+        ${termFilter}
       `);
-
-      // ── Step 4: Recalculate report_cards header totals ───────────────────
-      await db.execute(sql`
-        UPDATE report_cards rc
-        SET
-          total_score        = agg.total_obtained,
-          average_score      = agg.avg_pct::integer,
-          average_percentage = agg.avg_pct::integer,
-          updated_at         = NOW()
-        FROM (
-          SELECT
-            rci.report_card_id,
-            COALESCE(SUM(rci.obtained_marks), 0)    AS total_obtained,
-            COALESCE(ROUND(AVG(rci.percentage)), 0) AS avg_pct
-          FROM report_card_items rci
-          WHERE rci.report_card_id IN (
-            SELECT DISTINCT rc2.id
-            FROM report_cards rc2
-            JOIN exam_results er ON er.student_id = rc2.student_id
-            JOIN exams e ON e.id = er.exam_id AND e.term_id = rc2.term_id
-            WHERE COALESCE(er.score, er.marks_obtained) IS NOT NULL
-              AND e.exam_type IN ('test', 'quiz', 'assignment')
-            ${termFilter}
-          )
-          GROUP BY rci.report_card_id
-        ) agg
-        WHERE rc.id = agg.report_card_id
-      `);
+      const affectedRcIds = ((affectedRows as any).rows || []).map((r: any) => Number(r.report_card_id)).filter(Boolean);
+      let recalculated = 0;
+      for (const rcId of affectedRcIds) {
+        try {
+          await storage.reapplyWeightedScoresToItems(rcId);
+          recalculated++;
+        } catch (e: any) {
+          console.error(`[ADMIN-FORCE-TEST] Recalc failed for RC ${rcId}:`, e?.message || e);
+        }
+      }
 
       invalidateReportCardCaches();
-      console.log(`[ADMIN-FORCE-TEST] Force test re-sync complete — ${totalCount} results across all report cards`);
+      console.log(`[ADMIN-FORCE-TEST] Force test re-sync complete — ${totalCount} results, ${recalculated} report cards recalculated`);
 
       res.json({
-        message: `Force test re-sync complete: ${totalCount} test/quiz/assignment results resynced`,
+        message: `Force test re-sync complete: ${totalCount} test/quiz/assignment results resynced, ${recalculated} report card(s) recalculated`,
         total:   totalCount,
         synced:  totalCount,
         failed:  0,
+        recalculated,
       });
     } catch (error: any) {
       console.error('[ADMIN-FORCE-TEST] Error:', error);

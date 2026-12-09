@@ -123,7 +123,7 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
 
   // Auto-sync exam score to report card (called immediately after exam submission)
 
-  async getClassSubjectMappings(classId: number, department?: string, termId?: number): Promise<ClassSubjectMapping[]> {
+  async getClassSubjectMappings(classId: number, department?: string | null, termId?: number): Promise<ClassSubjectMapping[]> {
     // Backward compatible: if no termId provided, use current term
     let effectiveTermId = termId;
     if (effectiveTermId === undefined) {
@@ -146,6 +146,9 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
           isNull(schema.classSubjectMappings.department)
         )!
       );
+    } else if (department === null) {
+      // Explicitly request only non-department-specific mappings
+      conditions.push(isNull(schema.classSubjectMappings.department));
     }
 
     return await this.db
@@ -155,7 +158,7 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
   }
 
 
-  async getSubjectsByClassAndDepartment(classId: number, department?: string, termId?: number): Promise<Subject[]> {
+  async getSubjectsByClassAndDepartment(classId: number, department?: string | null, termId?: number): Promise<Subject[]> {
     const mappings = await this.getClassSubjectMappings(classId, department, termId);
     if (mappings.length === 0) return [];
 
@@ -411,12 +414,16 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
           // IMPORTANT: Pass termId to ensure we use subjects assigned for THIS term (not current term)
           let subjects: any[];
 
-          if (isSeniorSecondary && studentDepartment) {
+          if (isSeniorSecondary) {
+            if (!studentDepartment) {
+              errors.push(`SS student ${student.id} has no department set; skipping to avoid cross-department subject mixup`);
+              continue;
+            }
             // SS students with department - get department-specific mappings
             subjects = await this.getSubjectsByClassAndDepartment(classId, studentDepartment, termId);
           } else {
-            // JSS/other students - get all class mappings (no department filter)
-            subjects = await this.getSubjectsByClassAndDepartment(classId, undefined, termId);
+            // JSS/other students - get class mappings that are not department-specific
+            subjects = await this.getSubjectsByClassAndDepartment(classId, null as any, termId);
           }
 
           // If no subjects assigned for this class/department, log warning and skip
@@ -430,17 +437,24 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
           const validSubjectIds = new Set(subjects.map(s => s.id));
 
           // CLEANUP: Remove report card items that are NOT in class_subject_mappings
-          // This ensures only the admin-assigned subjects appear on report cards
-          const existingItems = await db.select()
-            .from(schema.reportCardItems)
-            .where(eq(schema.reportCardItems.reportCardId, reportCardId));
+          // Only for DRAFT report cards to protect historical published/finalized records.
+          const reportCardStatusRow = await db.select({ status: schema.reportCards.status })
+            .from(schema.reportCards).where(eq(schema.reportCards.id, reportCardId)).limit(1);
+          const rcStatus = reportCardStatusRow[0]?.status;
+          if (rcStatus === 'draft') {
+            const existingItems = await db.select()
+              .from(schema.reportCardItems)
+              .where(eq(schema.reportCardItems.reportCardId, reportCardId));
 
-          for (const item of existingItems) {
-            if (!validSubjectIds.has(item.subjectId)) {
-              await db.delete(schema.reportCardItems)
-                .where(eq(schema.reportCardItems.id, item.id));
-              console.log(`[REPORT-CARD] Removed invalid subject ${item.subjectId} from report card ${reportCardId}`);
+            for (const item of existingItems) {
+              if (!validSubjectIds.has(item.subjectId)) {
+                await db.delete(schema.reportCardItems)
+                  .where(eq(schema.reportCardItems.id, item.id));
+                console.log(`[REPORT-CARD] Removed invalid subject ${item.subjectId} from draft report card ${reportCardId}`);
+              }
             }
+          } else {
+            console.log(`[REPORT-CARD] Skipping unmapped-subject cleanup for non-draft report card ${reportCardId} (status=${rcStatus})`);
           }
 
           // Create or update report card items for each valid subject
@@ -519,23 +533,32 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
 
       for (const item of items) {
         try {
-          // Never touch manually-overridden items
-          if (item.isOverridden) continue;
+          // For manually-overridden items, recompute weighted totals/grade from stored raw scores
+          // but NEVER alter raw score values or override metadata.
+          const isOverridden = !!item.isOverridden;
 
           // Use the raw scores already stored on the item (no exam_results re-fetch)
           const testScore    = item.testScore    ?? null;
-          const testMaxScore = item.testMaxScore ?? null;
+          let testMaxScore = item.testMaxScore ?? null;
           const examScore    = item.examScore    ?? null;
-          const examMaxScore = item.examMaxScore ?? null;
+          let examMaxScore = item.examMaxScore ?? null;
 
           // If the item has no scores at all yet, leave it alone
           if (testScore === null && examScore === null) continue;
 
+          // Backward-compat for legacy/manual rows where score exists but max is missing.
+          // Infer max from configured weights (common case: test out of 40, exam out of 60).
+          if (testScore !== null && (!testMaxScore || testMaxScore <= 0)) {
+            testMaxScore = testScore <= config.testWeight ? config.testWeight : 100;
+          }
+          if (examScore !== null && (!examMaxScore || examMaxScore <= 0)) {
+            examMaxScore = examScore <= config.examWeight ? config.examWeight : 100;
+          }
+
           const weighted  = calculateWeightedScore(testScore, testMaxScore, examScore, examMaxScore, config);
           const gradeInfo = calculateGradeFromConfig(weighted.percentage, config);
 
-          await db.update(schema.reportCardItems)
-            .set({
+          const patch: any = {
               testWeightedScore: Math.round(weighted.testWeighted),
               examWeightedScore: Math.round(weighted.examWeighted),
               obtainedMarks:     Math.round(weighted.weightedScore),
@@ -543,7 +566,10 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
               grade:             gradeInfo.grade,
               remarks:           gradeInfo.remarks,
               updatedAt:         new Date(),
-            })
+            };
+          // Preserve raw scores/override state; only derived fields are refreshed.
+          await db.update(schema.reportCardItems)
+            .set(patch)
             .where(eq(schema.reportCardItems.id, item.id));
 
           updated++;
