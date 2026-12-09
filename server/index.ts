@@ -411,6 +411,38 @@ function sanitizeLogData(data: any): any {
   } catch (err: any) {
     console.log(`⚠️ DB migration warning: ${err.message}`);
   }
+  
+  // MIGRATION 001: Add term/session scoping to class_subject_mappings
+  // Prevents retroactive changes to historical report cards when admins modify subject assignments
+  try {
+    const { getPgPool } = await import("./db");
+    const pool = getPgPool();
+    if (pool) {
+      const { runMigration001 } = await import("./migrations/001-add-term-scoping-to-class-subject-mappings");
+      const result = await runMigration001(pool);
+      
+      if (result.success) {
+        console.log(`✅ ${result.message}`);
+        if (result.verification) {
+          console.log(`   Pre-migration: ${result.verification.preCheck.totalMappings} mappings, current term: ${result.verification.preCheck.currentTermId}`);
+          console.log(`   Post-migration: ${result.verification.postCheck.totalMappings} total, ${result.verification.postCheck.mappingsWithTerm} with term, ${result.verification.postCheck.historicalMappingsCreated} historical snapshots created`);
+        }
+      } else {
+        console.error(`❌ Migration 001 failed: ${result.error}`);
+        if (result.error === 'NO_CURRENT_TERM') {
+          console.error('   Please ensure at least one academic term exists and is marked as current before starting the server.');
+          if (isProduction) {
+            process.exit(1); // Fail fast in production
+          }
+        }
+      }
+    }
+  } catch (err: any) {
+    console.error(`❌ Migration 001 failed: ${err.message}`);
+    if (isProduction) {
+      process.exit(1); // Fail fast in production
+    }
+  }
   // Seed default WAEC/NECO grading boundaries
   try {
     console.log("Seeding default grading boundaries...");

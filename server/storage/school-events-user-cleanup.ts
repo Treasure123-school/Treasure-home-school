@@ -223,15 +223,26 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
 
     // If conflict occurred (no result), fetch the existing mapping
     if (!result[0]) {
+      const conditions = [
+        eq(schema.classSubjectMappings.classId, mapping.classId),
+        eq(schema.classSubjectMappings.subjectId, mapping.subjectId),
+      ];
+      // Match by department (including null)
+      if (mapping.department === null || mapping.department === undefined) {
+        conditions.push(sql`${schema.classSubjectMappings.department} IS NULL`);
+      } else {
+        conditions.push(eq(schema.classSubjectMappings.department, mapping.department));
+      }
+      // Match by term if provided (term-scoped uniqueness)
+      if (mapping.termId !== null && mapping.termId !== undefined) {
+        conditions.push(eq(schema.classSubjectMappings.termId, mapping.termId));
+      } else {
+        conditions.push(sql`${schema.classSubjectMappings.termId} IS NULL`);
+      }
       const existing = await this.db
         .select()
         .from(schema.classSubjectMappings)
-        .where(
-          and(
-            eq(schema.classSubjectMappings.classId, mapping.classId),
-            eq(schema.classSubjectMappings.subjectId, mapping.subjectId)
-          )
-        )
+        .where(and(...conditions))
         .limit(1);
       return existing[0];
     }
@@ -249,7 +260,13 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
   }
 
 
-  async getAllClassSubjectMappings(): Promise<ClassSubjectMapping[]> {
+  async getAllClassSubjectMappings(termId?: number): Promise<ClassSubjectMapping[]> {
+    if (termId !== undefined && termId !== null) {
+      return await this.db
+        .select()
+        .from(schema.classSubjectMappings)
+        .where(eq(schema.classSubjectMappings.termId, termId));
+    }
     return await this.db
       .select()
       .from(schema.classSubjectMappings);
@@ -274,8 +291,8 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
 
 
   async bulkUpdateClassSubjectMappings(
-    additions: Array<{ classId: number; subjectId: number; department: string | null; isCompulsory?: boolean }>,
-    removals: Array<{ classId: number; subjectId: number; department: string | null }>
+    additions: Array<{ classId: number; subjectId: number; department: string | null; isCompulsory?: boolean; termId?: number; sessionId?: number }>,
+    removals: Array<{ classId: number; subjectId: number; department: string | null; termId?: number }>
   ): Promise<{ added: number; removed: number; affectedClassIds: number[] }> {
     // Use transaction for atomic updates - all changes commit or rollback together
     return await this.db.transaction(async (tx: any) => {
@@ -285,42 +302,36 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
 
       // Process removals first (within transaction)
       for (const removal of removals) {
-        const { classId, subjectId, department } = removal;
+        const { classId, subjectId, department, termId } = removal;
         if (!classId || !subjectId) continue;
 
         affectedClassIds.add(classId);
 
-        // Delete matching mapping
+        const conditions: any[] = [
+          eq(schema.classSubjectMappings.classId, classId),
+          eq(schema.classSubjectMappings.subjectId, subjectId),
+        ];
+        // Match department
         if (department === null) {
-          const result = await tx
-            .delete(schema.classSubjectMappings)
-            .where(
-              and(
-                eq(schema.classSubjectMappings.classId, classId),
-                eq(schema.classSubjectMappings.subjectId, subjectId),
-                sql`${schema.classSubjectMappings.department} IS NULL`
-              )
-            )
-            .returning();
-          removedCount += result.length;
+          conditions.push(sql`${schema.classSubjectMappings.department} IS NULL`);
         } else {
-          const result = await tx
-            .delete(schema.classSubjectMappings)
-            .where(
-              and(
-                eq(schema.classSubjectMappings.classId, classId),
-                eq(schema.classSubjectMappings.subjectId, subjectId),
-                eq(schema.classSubjectMappings.department, department)
-              )
-            )
-            .returning();
-          removedCount += result.length;
+          conditions.push(eq(schema.classSubjectMappings.department, department));
         }
+        // Match term if provided (term-scoped removal)
+        if (termId !== undefined && termId !== null) {
+          conditions.push(eq(schema.classSubjectMappings.termId, termId));
+        }
+
+        const result = await tx
+          .delete(schema.classSubjectMappings)
+          .where(and(...conditions))
+          .returning();
+        removedCount += result.length;
       }
 
       // Process additions (within transaction)
       for (const addition of additions) {
-        const { classId, subjectId, department, isCompulsory } = addition;
+        const { classId, subjectId, department, isCompulsory, termId, sessionId } = addition;
         if (!classId || !subjectId) continue;
 
         affectedClassIds.add(classId);
@@ -332,7 +343,9 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
             classId,
             subjectId,
             department: department || null,
-            isCompulsory: isCompulsory || false
+            isCompulsory: isCompulsory || false,
+            termId: termId ?? null,
+            sessionId: sessionId ?? null,
           })
           .onConflictDoNothing()
           .returning();
@@ -529,17 +542,22 @@ export class DatabaseStorageEventsUserCleanup extends DatabaseStorageGradingAudi
       const studentDept = (student as any).department?.toLowerCase()?.trim() || undefined;
       const effectiveDept = isSeniorSecondary ? studentDept : undefined;
 
-      const allowedSubjects = await this.getSubjectsByClassAndDepartment(student.classId, effectiveDept);
-      const allowedSubjectIds = new Set(allowedSubjects.map(s => s.id));
-
+      // Only clean DRAFT report cards to protect historical published cards
       const reportCards = await db.select()
         .from(schema.reportCards)
-        .where(eq(schema.reportCards.studentId, studentId));
+        .where(and(
+          eq(schema.reportCards.studentId, studentId),
+          eq(schema.reportCards.status, 'draft')
+        ));
 
       let totalRemoved = 0;
       let totalKept = 0;
 
       for (const reportCard of reportCards) {
+        // Use THIS report card's term (not current term) to determine allowed subjects
+        const allowedSubjects = await this.getSubjectsByClassAndDepartment(student.classId, effectiveDept, reportCard.termId);
+        const allowedSubjectIds = new Set(allowedSubjects.map(s => s.id));
+
         const items = await db.select()
           .from(schema.reportCardItems)
           .where(eq(schema.reportCardItems.reportCardId, reportCard.id));

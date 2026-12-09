@@ -38,18 +38,25 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
       for (const row of classRows) classMap.set(row.id, row);
 
       // ── 3. All class-subject mappings for affected classes (1 query) ───────
+      // Include termId so we only add subjects that belong to each report card's term
       const allMappings = await db.select({
         classId: schema.classSubjectMappings.classId,
         subjectId: schema.classSubjectMappings.subjectId,
         department: schema.classSubjectMappings.department,
+        termId: schema.classSubjectMappings.termId,
       }).from(schema.classSubjectMappings)
         .where(inArray(schema.classSubjectMappings.classId, classIds));
 
       // Mirrors getClassSubjectMappings: dept passed → accept NULL or matching dept
-      const getSubjectIds = (classId: number, dept?: string): Set<number> => {
+      // Also filter by termId to preserve historical report card accuracy
+      const getSubjectIds = (classId: number, dept?: string, termId?: number): Set<number> => {
         const ids = new Set<number>();
         for (const m of allMappings) {
           if (m.classId !== classId) continue;
+          // Match term: if mapping has termId, it must match; if mapping has no termId (legacy), allow for current term only
+          if (termId !== undefined && termId !== null) {
+            if (m.termId !== null && m.termId !== undefined && m.termId !== termId) continue;
+          }
           if (dept !== undefined) {
             if (m.department === null || m.department === undefined || m.department === dept) ids.add(m.subjectId);
           } else {
@@ -105,10 +112,12 @@ export class DatabaseStorageReportCardRepair extends DatabaseStorageEventsUserCl
           classInfo.name?.toLowerCase().includes(l.toLowerCase())
         );
         const dept = isSS ? (student.department?.toLowerCase().trim() || undefined) : undefined;
-        const allowedIds = getSubjectIds(student.classId!, dept);
-        if (!allowedIds.size) continue;
 
         for (const rc of rcByStudent.get(student.id) || []) {
+          // CRITICAL: Use THIS report card's term to determine allowed subjects (preserves historical accuracy)
+          const allowedIds = getSubjectIds(student.classId!, dept, rc.termId ?? undefined);
+          if (!allowedIds.size) continue;
+          
           const existing = existingByRc.get(rc.id) || new Set();
           for (const subjectId of allowedIds) {
             if (!existing.has(subjectId)) {

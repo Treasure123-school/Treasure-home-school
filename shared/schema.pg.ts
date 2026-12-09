@@ -1139,18 +1139,25 @@ export const studentSubjectAssignments = pgTable("student_subject_assignments", 
 }));
 
 // Class subject mappings table - Defines which subjects are available for each class level
+// MIGRATION 001: Added term/session scoping to prevent retroactive changes to historical report cards
 export const classSubjectMappings = pgTable("class_subject_mappings", {
   id: serial("id").primaryKey(),
   classId: integer("class_id").notNull().references(() => classes.id),
   subjectId: integer("subject_id").notNull().references(() => subjects.id),
   department: varchar("department", { length: 50 }),
+  // NEW: Scope mappings by academic term/session to preserve historical report cards
+  sessionId: integer("session_id").references(() => academicSessions.id, { onDelete: 'cascade' }),
+  termId: integer("term_id").references(() => academicTerms.id, { onDelete: 'cascade' }),
   isCompulsory: boolean("is_compulsory").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => ({
   classSubjectMappingsClassIdx: index("class_subject_mappings_class_idx").on(table.classId),
   classSubjectMappingsSubjectIdx: index("class_subject_mappings_subject_idx").on(table.subjectId),
   classSubjectMappingsDeptIdx: index("class_subject_mappings_dept_idx").on(table.department),
-  classSubjectMappingsUniqueIdx: uniqueIndex("class_subject_mappings_unique_idx").on(table.classId, table.subjectId, table.department),
+  classSubjectMappingsTermIdx: index("class_subject_mappings_term_idx").on(table.termId),
+  classSubjectMappingsSessionIdx: index("class_subject_mappings_session_idx").on(table.sessionId),
+  // Updated unique constraint to include termId - same class+subject+dept can exist across different terms
+  classSubjectMappingsUniqueIdx: uniqueIndex("class_subject_mappings_unique_idx").on(table.classId, table.subjectId, table.department, table.termId),
 }));
 
 // Timetable table

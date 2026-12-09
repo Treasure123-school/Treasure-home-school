@@ -17,7 +17,14 @@ export async function registerUnifiedSubjectAssignmentsRoutes(app: Express) {
   // Get all subject assignments (for the unified configuration page)
   app.get('/api/unified-subject-assignments', authenticateUser, authorizeRoles(ROLES.ADMIN), async (req: Request, res: Response) => {
     try {
-      const allMappings = await storage.getAllClassSubjectMappings();
+      const termId = req.query.termId ? Number(req.query.termId) : undefined;
+      // Default to current term to preserve existing behavior
+      let effectiveTermId = termId;
+      if (effectiveTermId === undefined || isNaN(effectiveTermId)) {
+        const currentTerm = await storage.getCurrentTerm();
+        effectiveTermId = currentTerm?.id;
+      }
+      const allMappings = await storage.getAllClassSubjectMappings(effectiveTermId);
       res.json(allMappings);
     } catch (error: any) {
       console.error('Error fetching unified subject assignments:', error);
@@ -28,25 +35,62 @@ export async function registerUnifiedSubjectAssignmentsRoutes(app: Express) {
   // Bulk update subject assignments (additions and removals)
   app.put('/api/unified-subject-assignments', authenticateUser, authorizeRoles(ROLES.ADMIN), async (req: Request, res: Response) => {
     try {
-      const { additions, removals } = req.body;
+      const { additions, removals, termId } = req.body;
 
       // Validate input
       if (!Array.isArray(additions) && !Array.isArray(removals)) {
         return res.status(400).json({ message: 'additions and/or removals arrays are required' });
       }
 
+      // Default to current term if not provided (backward compatible)
+      let effectiveTermId = termId ? Number(termId) : undefined;
+      let effectiveSessionId: number | undefined;
+      if (effectiveTermId === undefined || isNaN(effectiveTermId)) {
+        const currentTerm = await storage.getCurrentTerm();
+        effectiveTermId = currentTerm?.id;
+        effectiveSessionId = (currentTerm as any)?.sessionId ?? undefined;
+      } else {
+        const term = await storage.getAcademicTerm(effectiveTermId);
+        effectiveSessionId = (term as any)?.sessionId ?? undefined;
+      }
+
+      // Attach term/session to additions and removals for term-scoped mappings
+      const scopedAdditions = (additions || []).map((a: any) => ({
+        ...a,
+        termId: effectiveTermId,
+        sessionId: effectiveSessionId,
+      }));
+      const scopedRemovals = (removals || []).map((r: any) => ({
+        ...r,
+        termId: effectiveTermId,
+      }));
+
       // Use the bulk update method for atomic operation
       const result = await storage.bulkUpdateClassSubjectMappings(
-        additions || [],
-        removals || []
+        scopedAdditions,
+        scopedRemovals
       );
 
-      // CRITICAL: Use shared helper for comprehensive cache invalidation, sync, and cleanup
-      // FIX: Explicitly set addMissingSubjects when subjects are added to ensure report cards are updated
-      const syncResult = await invalidateSubjectMappingsAndSync(
-        result.affectedClassIds,
-        { cleanupReportCards: result.removed > 0, addMissingSubjects: result.added > 0 }
-      );
+      // Only sync report cards for the CURRENT term to protect historical data
+      const currentTerm = await storage.getCurrentTerm();
+      const isCurrentTerm = effectiveTermId === currentTerm?.id;
+
+      let syncResult = { studentsSynced: 0, reportCardItemsRemoved: 0, reportCardItemsAdded: 0, examScoresSynced: 0, cacheKeysInvalidated: 0, syncErrors: [] as string[] };
+      if (isCurrentTerm) {
+        // CRITICAL: Use shared helper for comprehensive cache invalidation, sync, and cleanup
+        // FIX: Explicitly set addMissingSubjects when subjects are added to ensure report cards are updated
+        syncResult = await invalidateSubjectMappingsAndSync(
+          result.affectedClassIds,
+          { cleanupReportCards: result.removed > 0, addMissingSubjects: result.added > 0 }
+        );
+      } else {
+        // For non-current terms: only invalidate caches, don't modify report cards
+        for (const classId of result.affectedClassIds) {
+          syncResult.cacheKeysInvalidated += invalidateVisibilityCache({ classId });
+          syncResult.cacheKeysInvalidated += SubjectAssignmentService.invalidateClassCache(classId);
+        }
+        console.log(`[UNIFIED-SUBJECT-ASSIGNMENT] Non-current term ${effectiveTermId} updated — skipped report card sync to protect historical data`);
+      }
       console.log(`[UNIFIED-SUBJECT-ASSIGNMENT] Updated: ${result.added} added, ${result.removed} removed, ${result.affectedClassIds.length} classes affected`);
 
       // Emit websocket event for real-time propagation to all connected clients
@@ -67,6 +111,8 @@ export async function registerUnifiedSubjectAssignmentsRoutes(app: Express) {
 
       res.json({
         message: 'Subject assignments updated successfully',
+        termId: effectiveTermId,
+        historicalDataProtected: !isCurrentTerm,
         added: result.added,
         removed: result.removed,
         affectedClasses: result.affectedClassIds.length,

@@ -666,12 +666,12 @@ export interface IStorage {
   // Class subject mappings
   createClassSubjectMapping(mapping: InsertClassSubjectMapping): Promise<ClassSubjectMapping>;
   getClassSubjectMappingById(id: number): Promise<ClassSubjectMapping | undefined>;
-  getClassSubjectMappings(classId: number, department?: string): Promise<ClassSubjectMapping[]>;
-  getAllClassSubjectMappings(): Promise<ClassSubjectMapping[]>;
-  getSubjectsByClassAndDepartment(classId: number, department?: string): Promise<Subject[]>;
+  getClassSubjectMappings(classId: number, department?: string, termId?: number): Promise<ClassSubjectMapping[]>;
+  getAllClassSubjectMappings(termId?: number): Promise<ClassSubjectMapping[]>;
+  getSubjectsByClassAndDepartment(classId: number, department?: string, termId?: number): Promise<Subject[]>;
   deleteClassSubjectMapping(id: number): Promise<boolean>;
   deleteClassSubjectMappingsByClass(classId: number): Promise<boolean>;
-  bulkUpdateClassSubjectMappings(additions: Array<{ classId: number; subjectId: number; department: string | null; isCompulsory?: boolean }>, removals: Array<{ classId: number; subjectId: number; department: string | null }>): Promise<{ added: number; removed: number; affectedClassIds: number[] }>;
+  bulkUpdateClassSubjectMappings(additions: Array<{ classId: number; subjectId: number; department: string | null; isCompulsory?: boolean; termId?: number; sessionId?: number }>, removals: Array<{ classId: number; subjectId: number; department: string | null; termId?: number }>): Promise<{ added: number; removed: number; affectedClassIds: number[] }>;
 
   // Department-based subject logic
   getSubjectsByCategory(category: string): Promise<Subject[]>;

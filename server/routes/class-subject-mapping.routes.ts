@@ -37,22 +37,47 @@ export async function registerClassSubjectMappingRoutes(app: Express) {
   // Create class-subject mapping
   app.post('/api/class-subject-mappings', authenticateUser, authorizeRoles(ROLES.ADMIN), async (req: Request, res: Response) => {
     try {
-      const { classId, subjectId, department, isCompulsory } = req.body;
+      const { classId, subjectId, department, isCompulsory, termId } = req.body;
 
       if (!classId || !subjectId) {
         return res.status(400).json({ message: 'classId and subjectId are required' });
+      }
+
+      // Default to current term for backward compatibility
+      let effectiveTermId = termId ? Number(termId) : undefined;
+      let effectiveSessionId: number | undefined;
+      if (effectiveTermId === undefined || isNaN(effectiveTermId)) {
+        const currentTerm = await storage.getCurrentTerm();
+        effectiveTermId = currentTerm?.id;
+        effectiveSessionId = (currentTerm as any)?.sessionId ?? undefined;
+      } else {
+        const term = await storage.getAcademicTerm(effectiveTermId);
+        effectiveSessionId = (term as any)?.sessionId ?? undefined;
       }
 
       const mapping = await storage.createClassSubjectMapping({
         classId,
         subjectId,
         department: department || null,
-        isCompulsory: isCompulsory || false
+        isCompulsory: isCompulsory || false,
+        termId: effectiveTermId ?? null,
+        sessionId: effectiveSessionId ?? null,
       });
 
-      // CRITICAL: Use shared helper for comprehensive cache invalidation and sync
-      // FIX: Explicitly set addMissingSubjects: true to ensure new mappings are added to existing report cards
-      const syncResult = await invalidateSubjectMappingsAndSync([classId], { cleanupReportCards: false, addMissingSubjects: true });
+      // Only sync report cards when modifying the current term
+      const currentTerm = await storage.getCurrentTerm();
+      const isCurrentTerm = effectiveTermId === currentTerm?.id;
+      let syncResult = { studentsSynced: 0, reportCardItemsRemoved: 0, reportCardItemsAdded: 0, examScoresSynced: 0, cacheKeysInvalidated: 0, syncErrors: [] as string[] };
+      if (isCurrentTerm) {
+        // CRITICAL: Use shared helper for comprehensive cache invalidation and sync
+        // FIX: Explicitly set addMissingSubjects: true to ensure new mappings are added to existing report cards
+        syncResult = await invalidateSubjectMappingsAndSync([classId], { cleanupReportCards: false, addMissingSubjects: true });
+      } else {
+        for (const cid of [classId]) {
+          syncResult.cacheKeysInvalidated += (await import('../exam-visibility')).invalidateVisibilityCache({ classId: cid });
+          syncResult.cacheKeysInvalidated += (await import('../services/subject-assignment-service')).SubjectAssignmentService.invalidateClassCache(cid);
+        }
+      }
       console.log(`[CLASS-SUBJECT-MAPPING] Created mapping for class ${classId}`);
 
       // Emit websocket event for real-time UI propagation
@@ -79,11 +104,19 @@ export async function registerClassSubjectMappingRoutes(app: Express) {
   app.get('/api/class-subject-mappings/:classId', authenticateUser, async (req: Request, res: Response) => {
     try {
       const { classId } = req.params;
-      const { department } = req.query;
+      const { department, termId } = req.query;
+
+      // Default to current term for backward compatibility
+      let effectiveTermId = termId ? Number(termId) : undefined;
+      if (effectiveTermId === undefined || isNaN(effectiveTermId)) {
+        const currentTerm = await storage.getCurrentTerm();
+        effectiveTermId = currentTerm?.id;
+      }
 
       const mappings = await storage.getClassSubjectMappings(
         Number(classId),
-        department as string | undefined
+        department as string | undefined,
+        effectiveTermId
       );
 
       // Enrich with subject details
@@ -123,8 +156,21 @@ export async function registerClassSubjectMappingRoutes(app: Express) {
         return res.status(500).json({ message: 'Failed to delete mapping' });
       }
 
-      // CRITICAL: Use shared helper for comprehensive cache invalidation, sync, and cleanup
-      const syncResult = await invalidateSubjectMappingsAndSync([classId], { cleanupReportCards: true });
+      // Only sync report cards when deleting from the CURRENT term (protect historical data)
+      const currentTerm = await storage.getCurrentTerm();
+      const isCurrentTerm = mappingToDelete.termId === currentTerm?.id;
+
+      let syncResult = { studentsSynced: 0, reportCardItemsRemoved: 0, reportCardItemsAdded: 0, examScoresSynced: 0, cacheKeysInvalidated: 0, syncErrors: [] as string[] };
+      if (isCurrentTerm) {
+        // CRITICAL: Use shared helper for comprehensive cache invalidation, sync, and cleanup
+        syncResult = await invalidateSubjectMappingsAndSync([classId], { cleanupReportCards: true });
+      } else {
+        const { invalidateVisibilityCache } = await import('../exam-visibility');
+        const { SubjectAssignmentService } = await import('../services/subject-assignment-service');
+        syncResult.cacheKeysInvalidated += invalidateVisibilityCache({ classId });
+        syncResult.cacheKeysInvalidated += SubjectAssignmentService.invalidateClassCache(classId);
+        console.log(`[CLASS-SUBJECT-MAPPING] Deleted mapping for non-current term ${mappingToDelete.termId} — skipped report card sync`);
+      }
       console.log(`[CLASS-SUBJECT-MAPPING] Deleted mapping for class ${classId}`);
 
       // Emit websocket event for real-time UI propagation

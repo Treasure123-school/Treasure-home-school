@@ -123,30 +123,40 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
 
   // Auto-sync exam score to report card (called immediately after exam submission)
 
-  async getClassSubjectMappings(classId: number, department?: string): Promise<ClassSubjectMapping[]> {
-    if (department) {
-      return await this.db
-        .select()
-        .from(schema.classSubjectMappings)
-        .where(
-          and(
-            eq(schema.classSubjectMappings.classId, classId),
-            or(
-              eq(schema.classSubjectMappings.department, department),
-              isNull(schema.classSubjectMappings.department)
-            )
-          )
-        );
+  async getClassSubjectMappings(classId: number, department?: string, termId?: number): Promise<ClassSubjectMapping[]> {
+    // Backward compatible: if no termId provided, use current term
+    let effectiveTermId = termId;
+    if (effectiveTermId === undefined) {
+      const currentTerm = await this.getCurrentTerm();
+      effectiveTermId = currentTerm?.id;
     }
+
+    // Build conditions
+    const conditions = [eq(schema.classSubjectMappings.classId, classId)];
+    
+    // Only filter by term if we have one (backward compat during migration)
+    if (effectiveTermId !== undefined && effectiveTermId !== null) {
+      conditions.push(eq(schema.classSubjectMappings.termId, effectiveTermId));
+    }
+
+    if (department) {
+      conditions.push(
+        or(
+          eq(schema.classSubjectMappings.department, department),
+          isNull(schema.classSubjectMappings.department)
+        )!
+      );
+    }
+
     return await this.db
       .select()
       .from(schema.classSubjectMappings)
-      .where(eq(schema.classSubjectMappings.classId, classId));
+      .where(and(...conditions));
   }
 
 
-  async getSubjectsByClassAndDepartment(classId: number, department?: string): Promise<Subject[]> {
-    const mappings = await this.getClassSubjectMappings(classId, department);
+  async getSubjectsByClassAndDepartment(classId: number, department?: string, termId?: number): Promise<Subject[]> {
+    const mappings = await this.getClassSubjectMappings(classId, department, termId);
     if (mappings.length === 0) return [];
 
     const subjectIds = mappings.map(m => m.subjectId);
@@ -398,14 +408,15 @@ export class DatabaseStorageReportCardGeneration extends DatabaseStorageHomepage
           // SINGLE SOURCE OF TRUTH: Use class_subject_mappings
           // For SS students with department, get department-specific subjects
           // For JSS/other students, get all class subjects (no department filter)
+          // IMPORTANT: Pass termId to ensure we use subjects assigned for THIS term (not current term)
           let subjects: any[];
 
           if (isSeniorSecondary && studentDepartment) {
             // SS students with department - get department-specific mappings
-            subjects = await this.getSubjectsByClassAndDepartment(classId, studentDepartment);
+            subjects = await this.getSubjectsByClassAndDepartment(classId, studentDepartment, termId);
           } else {
             // JSS/other students - get all class mappings (no department filter)
-            subjects = await this.getSubjectsByClassAndDepartment(classId);
+            subjects = await this.getSubjectsByClassAndDepartment(classId, undefined, termId);
           }
 
           // If no subjects assigned for this class/department, log warning and skip

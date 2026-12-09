@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest, queryClient } from '@/lib/queryClient';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useSocketIORealtime } from '@/hooks/useSocketIORealtime';
 import { 
@@ -26,7 +27,9 @@ import {
   RefreshCw,
   Wifi,
   WifiOff,
-  X
+  X,
+  Calendar,
+  Copy
 } from 'lucide-react';
 const JSS_CLASSES = ['JSS1', 'JSS2', 'JSS3', 'JSS 1', 'JSS 2', 'JSS 3'];
 const SSS_CLASSES = ['SS1', 'SS2', 'SS3', 'SS 1', 'SS 2', 'SS 3', 'SSS1', 'SSS2', 'SSS3', 'SSS 1', 'SSS 2', 'SSS 3'];
@@ -66,12 +69,22 @@ interface SubjectAssignment {
   isCompulsory: boolean;
 }
 
+interface AcademicTerm {
+  id: number;
+  name: string;
+  year: string;
+  isCurrent: boolean;
+  sessionId?: number | null;
+}
+
 export default function UnifiedSubjectAssignment() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'jss' | 'sss'>('jss');
   const [pendingChanges, setPendingChanges] = useState<Map<string, SubjectAssignment>>(new Map());
   const [pendingRemovals, setPendingRemovals] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
+  const [selectedTermId, setSelectedTermId] = useState<number | null>(null);
+  const [isCopying, setIsCopying] = useState(false);
   const [infoDismissed, setInfoDismissed] = useState(() => {
     try { return localStorage.getItem('subject-setup-info-dismissed') === 'true'; } catch { return false; }
   });
@@ -80,6 +93,28 @@ export default function UnifiedSubjectAssignment() {
     setInfoDismissed(true);
     try { localStorage.setItem('subject-setup-info-dismissed', 'true'); } catch {}
   };
+
+  const { data: terms = [] } = useQuery<AcademicTerm[]>({
+    queryKey: ['/api/terms'],
+    queryFn: async () => {
+      const response = await apiRequest('GET', '/api/terms');
+      return await response.json();
+    },
+  });
+
+  useEffect(() => {
+    if (selectedTermId !== null) return;
+    const current = terms.find(t => t.isCurrent) || terms[0];
+    if (current) setSelectedTermId(current.id);
+  }, [terms, selectedTermId]);
+
+  // Clear pending edits when switching terms to avoid cross-term saves
+  useEffect(() => {
+    setPendingChanges(new Map());
+    setPendingRemovals(new Set());
+  }, [selectedTermId]);
+
+  const selectedTerm = useMemo(() => terms.find(t => t.id === selectedTermId) || null, [terms, selectedTermId]);
 
   const { data: subjects = [], isLoading: subjectsLoading } = useQuery<Subject[]>({
     queryKey: ['/api/subjects'],
@@ -98,11 +133,13 @@ export default function UnifiedSubjectAssignment() {
   });
 
   const { data: currentAssignments = [], isLoading: assignmentsLoading, refetch: refetchAssignments } = useQuery<SubjectAssignment[]>({
-    queryKey: ['/api/unified-subject-assignments'],
+    queryKey: ['/api/unified-subject-assignments', selectedTermId],
     queryFn: async () => {
-      const response = await apiRequest('GET', '/api/unified-subject-assignments');
+      const url = selectedTermId ? `/api/unified-subject-assignments?termId=${selectedTermId}` : '/api/unified-subject-assignments';
+      const response = await apiRequest('GET', url);
       return await response.json();
     },
+    enabled: !!selectedTermId,
   });
 
   const handleRealtimeEvent = useCallback((event: any) => {
@@ -113,8 +150,8 @@ export default function UnifiedSubjectAssignment() {
   }, [refetchAssignments]);
 
   const { isConnected } = useSocketIORealtime({
-    queryKey: ['/api/unified-subject-assignments'],
-    enabled: true,
+    queryKey: ['/api/unified-subject-assignments', selectedTermId ?? 'none'],
+    enabled: !!selectedTermId,
     onEvent: handleRealtimeEvent,
   });
 
@@ -554,7 +591,8 @@ export default function UnifiedSubjectAssignment() {
 
       const response = await apiRequest('PUT', '/api/unified-subject-assignments', {
         additions,
-        removals
+        removals,
+        termId: selectedTermId
       });
       const result = response.ok ? await response.json() : null;
 
@@ -710,7 +748,7 @@ export default function UnifiedSubjectAssignment() {
             <p className="text-muted-foreground mt-0.5 text-sm">
               Assign subjects to class levels and departments across the school portal
             </p>
-            <div className="flex items-center gap-1.5 mt-2" data-testid="status-connection">
+            <div className="flex items-center gap-2 mt-2 flex-wrap" data-testid="status-connection">
               {isConnected ? (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
                   <Wifi className="w-3 h-3" />
@@ -722,11 +760,31 @@ export default function UnifiedSubjectAssignment() {
                   Offline
                 </span>
               )}
+              {selectedTerm && !selectedTerm.isCurrent && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
+                  <Calendar className="w-3 h-3" />
+                  Editing past term (historical report cards protected)
+                </span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+          <div className="min-w-[220px]">
+            <Select value={selectedTermId?.toString() ?? ''} onValueChange={(v) => setSelectedTermId(Number(v))}>
+              <SelectTrigger className="h-9" data-testid="select-term">
+                <SelectValue placeholder="Select term" />
+              </SelectTrigger>
+              <SelectContent>
+                {terms.map((term) => (
+                  <SelectItem key={term.id} value={term.id.toString()}>
+                    {term.name} {term.year ? `(${term.year})` : ''}{term.isCurrent ? ' • Current' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Button
             variant="outline"
             size="sm"
